@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/slouowzee/kapi/internal/testutil"
 )
@@ -225,9 +224,7 @@ func TestFetchGithubStars_CacheHit(t *testing.T) {
 	defer ts.Close()
 	redirectTo(t, ts)
 
-	starsCacheMu.Lock()
-	starsCache[repo] = starsEntry{stars: 42, fetchedAt: time.Now()}
-	starsCacheMu.Unlock()
+	cachePut("stars:"+repo, cacheEntry{Stars: 42})
 
 	stars, err := fetchGithubStars(context.Background(), repo, "")
 	if err != nil {
