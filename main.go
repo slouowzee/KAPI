@@ -30,6 +30,9 @@ func main() {
 		case "shell-init":
 			cli.HandleShellInit(os.Args[2:])
 			return
+		case "doctor":
+			cli.HandleDoctor(os.Args[2:])
+			return
 		case "version", "-version", "--version", "-v":
 			fmt.Println(updater.CurrentVersion)
 			return

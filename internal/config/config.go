@@ -16,16 +16,23 @@ import (
 )
 
 func GithubToken() string {
+	tok, _ := GithubTokenSource()
+	return tok
+}
+
+// GithubTokenSource returns the token GithubToken resolves and where it comes
+// from: "GITHUB_TOKEN", "config" or "gh". Both are empty when there is none.
+func GithubTokenSource() (token, source string) {
 	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		return tok
+		return tok, "GITHUB_TOKEN"
 	}
 	if cfg, err := Load(); err == nil && cfg.GithubToken != "" {
-		return cfg.GithubToken
+		return cfg.GithubToken, "config"
 	}
 	if tok := ghTokenLookup(); tok != "" {
-		return tok
+		return tok, "gh"
 	}
-	return ""
+	return "", ""
 }
 
 // ghTokenLookup is a variable so tests never pick up the developer's real
