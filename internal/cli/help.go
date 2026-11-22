@@ -13,6 +13,8 @@ func PrintHelp() {
 	fmt.Println()
 	fmt.Println(styles.MutedStyle.Render("  Usage:"))
 	fmt.Println("    " + styles.SelectedStyle.Render("kapi") + "                   Launch the interactive TUI")
+	fmt.Println("    " + styles.SelectedStyle.Render("kapi new <dir>") + "         Scaffold without the wizard (see kapi new --help)")
+	fmt.Println("    " + styles.SelectedStyle.Render("kapi preset") + "            List or remove saved presets")
 	fmt.Println("    " + styles.SelectedStyle.Render("kapi config <k>") + "        Read a configuration value")
 	fmt.Println("    " + styles.SelectedStyle.Render("kapi config <k> <v>") + "    Set a configuration value")
 	fmt.Println("    " + styles.SelectedStyle.Render("kapi freeze [key]") + "      Freeze a package version")

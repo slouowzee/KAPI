@@ -82,6 +82,24 @@ kapi config github.token
 
 The GitHub token and the default package manager can also be changed from the **Settings** screen. A `GITHUB_TOKEN` environment variable takes precedence over the saved token.
 
+### Presets and scripted projects
+
+On the summary screen, **Save as preset** stores your choices (framework, packages, package manager, git, CI) under a name. Replay it from **Start from a preset** on the home screen, or without the wizard:
+
+```bash
+# From a preset, without confirmation
+kapi new my-api --preset api -y
+
+# From flags only; flags also override a preset
+kapi new my-app --framework nextjs --pm pnpm --pkg zod,clsx --git --remote github-private --ci github
+
+# List / remove presets
+kapi preset
+kapi preset rm api
+```
+
+Run `kapi new --help` for every flag. Frameworks whose initializer asks questions (create-next-app, create-vite…) still ask them in the terminal. On failure, created files are kept.
+
 ### Freezing package versions
 
 Pin a package to a version so KAPI installs it every time you pick it:
