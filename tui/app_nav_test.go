@@ -1,12 +1,15 @@
 package tui
 
 import (
+	"path/filepath"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/ecosystem"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
+	"github.com/slouowzee/kapi/internal/preset"
 	"github.com/slouowzee/kapi/internal/registry"
 	"github.com/slouowzee/kapi/tui/screens"
 )
@@ -132,7 +135,7 @@ func TestNav_CancelPackageEditRestoresCart(t *testing.T) {
 func TestNav_AbandonResetsSelections(t *testing.T) {
 	a := recapApp(t)
 
-	a, _ = send(t, a, key("down"), key("enter"))
+	a, _ = send(t, a, key("down"), key("down"), key("enter"))
 	if !a.recap.IsAbandonPending() {
 		t.Fatal("abandon should ask for confirmation")
 	}
@@ -196,6 +199,11 @@ func TestNav_QuitKey(t *testing.T) {
 		{name: "folder path input keeps typing", app: func(t *testing.T) App {
 			return App{screen: ScreenFolder, folder: screens.Folder(80, 24, "/tmp")}
 		}, wantQuit: false},
+		{name: "summary preset name input keeps typing", app: func(t *testing.T) App {
+			a := recapApp(t)
+			a, _ = send(t, a, key("down"), key("enter"))
+			return a
+		}, wantQuit: false},
 		{name: "settings token input keeps typing", app: func(t *testing.T) App {
 			t.Setenv("HOME", t.TempDir())
 			a := App{screen: ScreenSettings, settings: screens.NewSettings(80, 24)}
@@ -214,5 +222,58 @@ func TestNav_QuitKey(t *testing.T) {
 				t.Errorf("quit = %v, want %v", quit, tt.wantQuit)
 			}
 		})
+	}
+}
+
+func TestNav_PresetFlow(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	err := preset.Save("api", config.Preset{
+		Framework:      "express",
+		PackageManager: "pnpm",
+		Packages:       []config.PresetPackage{{Name: "zod", Version: "3.23.0"}},
+		Git:            config.PresetGit{Init: true, InitialCommit: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := App{width: 80, height: 24, screen: ScreenPresetSelect, presets: screens.NewPresetSelect(80, 24)}
+	a, _ = send(t, a, key("enter"))
+	if a.screen != ScreenFolder || a.pendingPreset != "api" {
+		t.Fatalf("screen=%v pending=%q, want folder with the preset pending", a.screen, a.pendingPreset)
+	}
+
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenPresetSelect || a.pendingPreset != "" {
+		t.Fatalf("screen=%v pending=%q, want back on the presets", a.screen, a.pendingPreset)
+	}
+
+	a, _ = send(t, a, key("enter"))
+	dir := filepath.Join(t.TempDir(), "app")
+	a.folder = screens.Folder(80, 24, dir)
+	a, _ = send(t, a, key("enter"))
+	if a.screen != ScreenRecap {
+		t.Fatalf("screen = %v, want the summary", a.screen)
+	}
+	if a.selectedFramework.ID != "express" || a.selectedEcosystem != ecosystem.ECOSYSTEM_JS || a.selectedPM != packagemanager.PNPM {
+		t.Errorf("framework=%q eco=%v pm=%v", a.selectedFramework.ID, a.selectedEcosystem, a.selectedPM)
+	}
+	if len(a.selectedPackages) != 1 || a.selectedPackages[0].PinnedVersion != "3.23.0" {
+		t.Errorf("packages = %+v", a.selectedPackages)
+	}
+	if !a.selectedGit.InitLocal || !a.selectedGit.InitialCommit || a.pendingPreset != "" {
+		t.Errorf("git = %+v pending = %q", a.selectedGit, a.pendingPreset)
+	}
+}
+
+func TestNav_PresetWithoutPMAsksForIt(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := preset.Save("bare", config.Preset{Framework: "express"}); err != nil {
+		t.Fatal(err)
+	}
+	a := App{width: 80, height: 24, selectedDir: filepath.Join(t.TempDir(), "app")}
+	a, _ = a.applyPreset("bare")
+	if a.screen != ScreenPMSelect {
+		t.Errorf("screen = %v, want the package manager screen", a.screen)
 	}
 }

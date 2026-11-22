@@ -2,8 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -64,30 +62,6 @@ const (
 	gitCIGitLab = 2
 )
 
-func inferRemoteHost(url string) string {
-	lower := strings.ToLower(url)
-	if strings.Contains(lower, "github.com") {
-		return "github"
-	}
-	if strings.Contains(lower, "gitlab.com") {
-		return "gitlab"
-	}
-	return "custom"
-}
-
-func existingAncestor(dir string) string {
-	for {
-		if _, err := os.Stat(dir); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return dir
-		}
-		dir = parent
-	}
-}
-
 type gitDetectionMsg struct {
 	hasGit    bool
 	remoteURL string
@@ -95,25 +69,7 @@ type gitDetectionMsg struct {
 
 func detectGitCmd(targetDir string) tea.Cmd {
 	return func() tea.Msg {
-		var hasGit bool
-		var remoteURL string
-
-		checkDir := existingAncestor(targetDir)
-
-		cmd := exec.Command("git", "rev-parse", "--is-inside-work-tree")
-		cmd.Dir = checkDir
-		out, err := cmd.Output()
-		if err == nil && strings.TrimSpace(string(out)) == "true" {
-			hasGit = true
-
-			cmdRemote := exec.Command("git", "remote", "get-url", "origin")
-			cmdRemote.Dir = checkDir
-			outRemote, err := cmdRemote.Output()
-			if err == nil {
-				remoteURL = strings.TrimSpace(string(outRemote))
-			}
-		}
-
+		hasGit, remoteURL := gitconfig.Detect(targetDir)
 		return gitDetectionMsg{hasGit: hasGit, remoteURL: remoteURL}
 	}
 }
@@ -242,7 +198,7 @@ func (m GitModel) Config() GitConfig {
 	}
 	if m.hasGit && m.detectedURL != "" {
 		cfg.RemoteURL = m.detectedURL
-		cfg.RemoteHost = inferRemoteHost(m.detectedURL)
+		cfg.RemoteHost = gitconfig.InferRemoteHost(m.detectedURL)
 		cfg.HasExistingRemote = true
 	} else {
 		switch m.remoteOpt {
@@ -258,7 +214,7 @@ func (m GitModel) Config() GitConfig {
 			cfg.RepoName = strings.TrimSpace(m.repoNameInput)
 		case gitRemoteExisting:
 			cfg.RemoteURL = strings.TrimSpace(m.urlInput)
-			cfg.RemoteHost = inferRemoteHost(cfg.RemoteURL)
+			cfg.RemoteHost = gitconfig.InferRemoteHost(cfg.RemoteURL)
 		}
 	}
 	return cfg

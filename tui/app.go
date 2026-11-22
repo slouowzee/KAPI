@@ -6,6 +6,7 @@ import (
 	"github.com/slouowzee/kapi/internal/ecosystem"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
+	"github.com/slouowzee/kapi/internal/preset"
 	"github.com/slouowzee/kapi/internal/registry"
 	"github.com/slouowzee/kapi/scaffold"
 	"github.com/slouowzee/kapi/tui/screens"
@@ -26,6 +27,7 @@ const (
 	ScreenSettings
 	ScreenExec
 	ScreenUpdateInfo
+	ScreenPresetSelect
 )
 
 type App struct {
@@ -44,6 +46,7 @@ type App struct {
 	settings  screens.SettingsModel
 	exec      screens.ExecModel
 	update    screens.UpdateInfoModel
+	presets   screens.PresetSelectModel
 
 	selectedDir       string
 	selectedEcosystem ecosystem.Ecosystem
@@ -63,6 +66,9 @@ type App struct {
 	cdDir      string
 	browseMode bool
 	editMode   bool
+
+	// pendingPreset is the preset to apply once the directory is chosen.
+	pendingPreset string
 }
 
 func New() App {
@@ -111,6 +117,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.exec.SetSize(msg.Width, msg.Height)
 		case ScreenUpdateInfo:
 			a.update.SetSize(msg.Width, msg.Height)
+		case ScreenPresetSelect:
+			a.presets.SetSize(msg.Width, msg.Height)
 		}
 
 	case tea.KeyMsg:
@@ -141,7 +149,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if a.screen == ScreenPMSelect {
 				break
 			}
-			if a.screen == ScreenRecap && a.recap.IsAbandonPending() {
+			if a.screen == ScreenRecap && (a.recap.IsAbandonPending() || a.recap.IsInputMode()) {
 				break
 			}
 			return a, tea.Quit
@@ -158,6 +166,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.screen = ScreenFolder
 			a.folder = screens.Folder(a.width, a.height, "")
 			return a, a.folder.Init()
+		}
+		if updated.IsPresetSelected() {
+			a.welcome.ConsumeEnter()
+			a.screen = ScreenPresetSelect
+			a.presets = screens.NewPresetSelect(a.width, a.height)
+			return a, a.presets.Init()
 		}
 		if updated.IsGitConfigSelected() {
 			a.welcome.ConsumeEnter()
@@ -206,12 +220,22 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.editMode = false
 				return a.goToRecap()
 			}
+			if a.pendingPreset != "" {
+				a.pendingPreset = ""
+				a.screen = ScreenPresetSelect
+				return a, nil
+			}
 			a.screen = ScreenWelcome
 			return a, nil
 		}
 		if updated.Done() {
 			a.folder.ConsumeDone()
 			a.selectedDir = updated.SelectedDir()
+			if a.pendingPreset != "" {
+				name := a.pendingPreset
+				a.pendingPreset = ""
+				return a.applyPreset(name)
+			}
 			if a.editMode {
 				a.editMode = false
 				return a.goToRecap()
@@ -490,6 +514,24 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, cmd
 
+	case ScreenPresetSelect:
+		updated, cmd := a.presets.Update(msg)
+		a.presets = updated
+
+		if updated.IsBack() {
+			a.presets.ConsumeBack()
+			a.screen = ScreenWelcome
+			return a, nil
+		}
+		if updated.Done() {
+			a.presets.ConsumeDone()
+			a.pendingPreset = updated.Selected()
+			a.screen = ScreenFolder
+			a.folder = screens.Folder(a.width, a.height, "")
+			return a, a.folder.Init()
+		}
+		return a, cmd
+
 	case ScreenUpdateInfo:
 		updated, cmd := a.update.Update(msg)
 		a.update = updated
@@ -531,6 +573,8 @@ func (a App) View() string {
 		return a.exec.View()
 	case ScreenUpdateInfo:
 		return a.update.View()
+	case ScreenPresetSelect:
+		return a.presets.View()
 	}
 	return ""
 }
@@ -561,6 +605,32 @@ func (a App) goToRecap() (App, tea.Cmd) {
 		PM:        a.selectedPM,
 	})
 	return a, a.recap.Init()
+}
+
+// applyPreset fills every wizard choice from a saved preset and opens the
+// summary, where each one can still be edited.
+func (a App) applyPreset(name string) (App, tea.Cmd) {
+	cfg, _ := config.Load()
+	p, ok := cfg.Presets[name]
+	s, err := preset.Resolve(p, a.selectedDir)
+	if !ok || err != nil {
+		// NOTE: the preset vanished or its framework is gone since it was
+		// picked: fall back to the regular wizard.
+		a.screen = ScreenEcosystem
+		a.ecosystem = screens.NewEcosystem(a.width, a.height, a.selectedDir)
+		return a, a.ecosystem.Init()
+	}
+	a.selectedEcosystem = ecosystem.ECOSYSTEM_PHP
+	if s.Framework.Ecosystem == "js" {
+		a.selectedEcosystem = ecosystem.ECOSYSTEM_JS
+	}
+	a.selectedFramework = s.Framework
+	a.selectedPackages = s.Packages
+	a.selectedGit = s.Git
+	a.selectedPM = s.PM
+	// NOTE: goToRecap reads the cart back from the packages screen.
+	a.packages = screens.NewPackagesFromCart(a.width, a.height, s.Framework, a.selectedDir, s.Packages)
+	return a.goToRecap()
 }
 
 func (a App) FinalDir() string { return a.cdDir }

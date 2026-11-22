@@ -110,6 +110,33 @@ type Config struct {
 	PackageManager        string                            `json:"package_manager,omitempty"`
 	Favorites             map[string][]FavoritePackage      `json:"favorites,omitempty"`
 	FreezeVersionPackages map[string][]FreezeVersionPackage `json:"freeze_version_packages,omitempty"`
+	Presets               map[string]Preset                 `json:"presets,omitempty"`
+}
+
+// Preset is a saved set of wizard choices, replayed on any directory. What is
+// specific to one project (directory, repository name, remote URL) is left out.
+type Preset struct {
+	Framework      string          `json:"framework"`
+	Packages       []PresetPackage `json:"packages,omitempty"`
+	PackageManager string          `json:"package_manager,omitempty"`
+	Git            PresetGit       `json:"git"`
+}
+
+type PresetPackage struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+}
+
+type PresetGit struct {
+	Init          bool `json:"init,omitempty"`
+	Gitignore     bool `json:"gitignore,omitempty"`
+	InitialCommit bool `json:"initial_commit,omitempty"`
+	// Remote is "", "github-private" or "github-public".
+	Remote string `json:"remote,omitempty"`
+	HTTPS  bool   `json:"https,omitempty"`
+	Collab bool   `json:"collab,omitempty"`
+	// CI is "", "github" or "gitlab".
+	CI string `json:"ci,omitempty"`
 }
 
 type FavoritePackage struct {

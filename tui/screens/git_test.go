@@ -6,44 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestInferRemoteHost_GitHub(t *testing.T) {
-	cases := []string{
-		"https://github.com/user/repo.git",
-		"git@github.com:user/repo.git",
-		"HTTPS://GITHUB.COM/user/repo",
-	}
-	for _, url := range cases {
-		if got := inferRemoteHost(url); got != "github" {
-			t.Errorf("inferRemoteHost(%q) = %q, want github", url, got)
-		}
-	}
-}
-
-func TestInferRemoteHost_GitLab(t *testing.T) {
-	cases := []string{
-		"https://gitlab.com/user/repo.git",
-		"git@gitlab.com:user/repo.git",
-	}
-	for _, url := range cases {
-		if got := inferRemoteHost(url); got != "gitlab" {
-			t.Errorf("inferRemoteHost(%q) = %q, want gitlab", url, got)
-		}
-	}
-}
-
-func TestInferRemoteHost_Custom(t *testing.T) {
-	cases := []string{
-		"https://bitbucket.org/user/repo.git",
-		"git@mygit.internal:user/repo.git",
-		"",
-	}
-	for _, url := range cases {
-		if got := inferRemoteHost(url); got != "custom" {
-			t.Errorf("inferRemoteHost(%q) = %q, want custom", url, got)
-		}
-	}
-}
-
 func TestClamp(t *testing.T) {
 	tests := []struct {
 		v, min, max, want int

@@ -3,13 +3,13 @@ package screens
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
+	"github.com/slouowzee/kapi/internal/preset"
 	"github.com/slouowzee/kapi/internal/registry"
 	"github.com/slouowzee/kapi/scaffold"
 	"github.com/slouowzee/kapi/tui/styles"
@@ -24,6 +24,7 @@ const (
 	RECAP_SECTION_GIT
 	RECAP_SECTION_PM
 	RECAP_SECTION_CONFIRM
+	RECAP_SECTION_SAVE_PRESET
 	RECAP_SECTION_ABANDON
 )
 
@@ -47,6 +48,12 @@ type RecapModel struct {
 	backPressed    bool
 	abandonPressed bool
 	abandonPending bool
+
+	// naming is set while the preset name is typed.
+	naming       bool
+	presetName   string
+	presetStatus string
+	presetErr    bool
 }
 
 type RecapSummary struct {
@@ -75,6 +82,14 @@ type preflightDoneMsg struct {
 	issues []scaffold.Issue
 }
 
+type presetSavedMsg struct {
+	name string
+	err  error
+}
+
+// savePreset is a variable so tests do not write the user's config.
+var savePreset = preset.Save
+
 // runPreflight is a variable so tests do not depend on the machine's tools.
 var runPreflight = scaffold.Preflight
 
@@ -90,6 +105,7 @@ func (m *RecapModel) ConsumeDone()          { m.done = false }
 func (m RecapModel) IsAbandoned() bool      { return m.abandonPressed }
 func (m *RecapModel) ConsumeAbandon()       { m.abandonPressed = false }
 func (m RecapModel) IsAbandonPending() bool { return m.abandonPending }
+func (m RecapModel) IsInputMode() bool      { return m.naming }
 
 func (m RecapModel) IsBack() bool { return m.backPressed }
 
@@ -122,7 +138,18 @@ func (m RecapModel) Update(msg tea.Msg) (RecapModel, tea.Cmd) {
 		m.checking = false
 		m.issues = msg.issues
 
+	case presetSavedMsg:
+		m.presetErr = msg.err != nil
+		if msg.err != nil {
+			m.presetStatus = "Could not save the preset: " + msg.err.Error()
+		} else {
+			m.presetStatus = fmt.Sprintf("Saved preset %q: kapi new <dir> --preset %s", msg.name, msg.name)
+		}
+
 	case tea.KeyMsg:
+		if m.naming {
+			return m.updateNaming(msg)
+		}
 		if m.abandonPending {
 			switch msg.String() {
 			case "y", "Y":
@@ -161,6 +188,10 @@ func (m RecapModel) Update(msg tea.Msg) (RecapModel, tea.Cmd) {
 				}
 			case RECAP_SECTION_ABANDON:
 				m.abandonPending = true
+			case RECAP_SECTION_SAVE_PRESET:
+				m.naming = true
+				m.presetName = m.framework.ID
+				m.presetStatus = ""
 			default:
 				m.backSection = sec
 				m.backPressed = true
@@ -169,6 +200,30 @@ func (m RecapModel) Update(msg tea.Msg) (RecapModel, tea.Cmd) {
 			m.backSection = RECAP_SECTION_GIT
 			m.backPressed = true
 		}
+	}
+	return m, nil
+}
+
+func (m RecapModel) updateNaming(msg tea.KeyMsg) (RecapModel, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyEsc:
+		m.naming = false
+	case tea.KeyBackspace:
+		if r := []rune(m.presetName); len(r) > 0 {
+			m.presetName = string(r[:len(r)-1])
+		}
+	case tea.KeyRunes:
+		m.presetName += string(msg.Runes)
+	case tea.KeyEnter:
+		name := strings.TrimSpace(m.presetName)
+		if !preset.ValidName(name) {
+			m.presetStatus = "Use 1 to 40 letters, digits, '.', '_' or '-'."
+			m.presetErr = true
+			break
+		}
+		m.naming = false
+		p := preset.From(preset.Selection{Framework: m.framework, Packages: m.pkgs, Git: m.gitCfg, PM: m.pm})
+		return m, func() tea.Msg { return presetSavedMsg{name: name, err: savePreset(name, p)} }
 	}
 	return m, nil
 }
@@ -186,13 +241,14 @@ func (m RecapModel) View() string {
 		{section: RECAP_SECTION_FOLDER, label: "Directory", value: truncatePath(m.dir)},
 		{section: RECAP_SECTION_FRAMEWORK, label: "Framework", value: m.framework.Name},
 		{section: RECAP_SECTION_PACKAGES, label: "Packages", value: m.packagesValue()},
-		{section: RECAP_SECTION_GIT, label: "Git", value: m.gitValue()},
+		{section: RECAP_SECTION_GIT, label: "Git", value: m.gitCfg.Summary()},
 	}
 	if !isPhp {
 		rows = append(rows, recapRow{section: RECAP_SECTION_PM, label: "Package manager", value: pmDisplayLabel(m.pm)})
 	}
 	rows = append(rows,
 		recapRow{section: RECAP_SECTION_CONFIRM, label: "", value: ""},
+		recapRow{section: RECAP_SECTION_SAVE_PRESET, label: "", value: ""},
 		recapRow{section: RECAP_SECTION_ABANDON, label: "", value: ""},
 	)
 
@@ -209,6 +265,32 @@ func (m RecapModel) View() string {
 				)
 			} else {
 				fmt.Fprintf(&sb, "      %s\n", styles.DimStyle.Render("Confirm and scaffold"))
+			}
+			continue
+		}
+
+		if row.section == RECAP_SECTION_SAVE_PRESET {
+			switch {
+			case m.naming:
+				fmt.Fprintf(&sb, "%s%s%s\n",
+					styles.CursorStyle.Render("  ❯❯"),
+					styles.SelectedStyle.Render(" Preset name: "+m.presetName),
+					styles.CursorStyle.Render("▌"),
+				)
+			case isCursor:
+				fmt.Fprintf(&sb, "%s%s\n",
+					styles.CursorStyle.Render("  ❯❯"),
+					styles.SelectedStyle.Render(" Save as preset"),
+				)
+			default:
+				fmt.Fprintf(&sb, "      %s\n", styles.DimStyle.Render("Save as preset"))
+			}
+			if m.presetStatus != "" {
+				style := styles.SuccessStyle
+				if m.presetErr {
+					style = styles.ErrorStyle
+				}
+				sb.WriteString("      " + style.Render(m.presetStatus) + "\n")
 			}
 			continue
 		}
@@ -246,9 +328,12 @@ func (m RecapModel) View() string {
 	}
 
 	sb.WriteString("\n")
-	if m.abandonPending {
+	switch {
+	case m.naming:
+		sb.WriteString(styles.MutedStyle.Render("  [↵] save   [esc] cancel") + "\n")
+	case m.abandonPending:
 		sb.WriteString(styles.MutedStyle.Render("  [y] confirm abandon   [n / esc] cancel") + "\n")
-	} else {
+	default:
 		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [↵] select / confirm   [esc] back   [q] quit") + "\n")
 	}
 	return sb.String()
@@ -293,48 +378,4 @@ func (m RecapModel) packagesValue() string {
 		return strings.Join(names[:3], ", ") + fmt.Sprintf(" +%d more", len(names)-3)
 	}
 	return strings.Join(names, ", ")
-}
-
-func (m RecapModel) gitValue() string {
-	var parts []string
-	if m.gitCfg.InitLocal || m.gitCfg.HasExistingGit {
-		parts = append(parts, "local")
-	}
-	// NOTE: gitignore and initial commit only apply to a new repository.
-	if m.gitCfg.InitLocal && !m.gitCfg.HasExistingGit {
-		if m.gitCfg.UniversalGitignore {
-			parts = append(parts, "universal gitignore")
-		}
-		if m.gitCfg.InitialCommit {
-			parts = append(parts, "initial commit")
-		}
-	}
-	switch {
-	case m.gitCfg.CreatesGithubRepo():
-		v := "github"
-		visibility := "public"
-		if m.gitCfg.RemotePrivate {
-			visibility = "private"
-		}
-		if m.gitCfg.RemoteHTTPS {
-			visibility += ", https"
-		}
-		v += " (" + visibility + ")"
-		if m.gitCfg.RepoName != "" {
-			v += ": " + m.gitCfg.RepoName
-		}
-		parts = append(parts, v)
-	case m.gitCfg.RemoteURL != "":
-		parts = append(parts, filepath.Base(m.gitCfg.RemoteURL))
-	}
-	if m.gitCfg.Collab {
-		parts = append(parts, "collab")
-	}
-	if m.gitCfg.CI != "" && m.gitCfg.CI != ciChoiceNone {
-		parts = append(parts, m.gitCfg.CI+" CI")
-	}
-	if len(parts) == 0 {
-		return "none"
-	}
-	return strings.Join(parts, "  ·  ")
 }

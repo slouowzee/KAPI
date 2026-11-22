@@ -15,6 +15,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/github"
 )
 
@@ -65,27 +66,9 @@ type gitcfgGithubPushDoneMsg struct {
 
 func detectGitConfigCmd(dir string) tea.Cmd {
 	return func() tea.Msg {
-		hasGit, remoteURL := detectGitInfo(dir)
+		hasGit, remoteURL := gitconfig.Detect(dir)
 		return gitcfgDetectionMsg{hasGit: hasGit, remoteURL: remoteURL}
 	}
-}
-
-func detectGitInfo(dir string) (hasGit bool, remoteURL string) {
-	checkCmd := exec.Command("git", "rev-parse", "--is-inside-work-tree")
-	checkCmd.Dir = dir
-	checkOut, checkErr := checkCmd.Output()
-	if checkErr != nil || strings.TrimSpace(string(checkOut)) != "true" {
-		return false, ""
-	}
-
-	hasGit = true
-	cmd := exec.Command("git", "remote", "get-url", "origin")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err == nil {
-		remoteURL = strings.TrimSpace(string(out))
-	}
-	return hasGit, remoteURL
 }
 
 func fetchTokenScopesCmd() tea.Cmd {
