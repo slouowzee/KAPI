@@ -20,6 +20,9 @@ func healthyEnv() doctorEnv {
 		},
 		loadConfig: func() error { return nil },
 		wrapper:    func() bool { return true },
+
+		gitlabToken:  func() (string, string) { return "glpat", "GITLAB_TOKEN" },
+		gitlabScopes: func(context.Context, string) ([]string, error) { return []string{"api", "read_user"}, nil },
 	}
 }
 
@@ -95,6 +98,31 @@ func TestRunDoctor(t *testing.T) {
 				"scope write:ssh_signing_key missing": CHECK_WARN,
 				"scope write:gpg_key missing":         CHECK_WARN,
 			},
+		},
+		{
+			name: "no GitLab token warns and skips scopes",
+			modify: func(e *doctorEnv) {
+				e.gitlabToken = func() (string, string) { return "", "" }
+				e.gitlabScopes = func(context.Context, string) ([]string, error) {
+					t.Error("GitLab scopes fetched without a token")
+					return nil, nil
+				}
+			},
+			want: map[string]checkStatus{"no GitLab token: GitLab project creation disabled": CHECK_WARN},
+		},
+		{
+			name: "GitLab token without api scope warns",
+			modify: func(e *doctorEnv) {
+				e.gitlabScopes = func(context.Context, string) ([]string, error) { return []string{"read_api"}, nil }
+			},
+			want: map[string]checkStatus{"scope api missing": CHECK_WARN},
+		},
+		{
+			name: "GitLab scope lookup error warns",
+			modify: func(e *doctorEnv) {
+				e.gitlabScopes = func(context.Context, string) ([]string, error) { return nil, errors.New("HTTP 401") }
+			},
+			want: map[string]checkStatus{"could not check the token scopes: HTTP 401": CHECK_WARN},
 		},
 		{
 			name:   "no shell wrapper warns",

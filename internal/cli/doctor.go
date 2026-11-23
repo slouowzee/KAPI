@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/tui/styles"
 )
 
@@ -37,6 +39,9 @@ type doctorEnv struct {
 	scopes      func(ctx context.Context) (config.TokenScopes, error)
 	loadConfig  func() error
 	wrapper     func() bool
+
+	gitlabToken  func() (token, source string)
+	gitlabScopes func(ctx context.Context, token string) ([]string, error)
 }
 
 var defaultDoctorEnv = doctorEnv{
@@ -47,6 +52,21 @@ var defaultDoctorEnv = doctorEnv{
 	scopes:      config.FetchTokenScopes,
 	loadConfig:  func() error { _, err := config.Load(); return err },
 	wrapper:     func() bool { return os.Getenv("KAPI_SHELL_WRAPPER") == "1" },
+
+	gitlabToken:  gitlabTokenSource,
+	gitlabScopes: gitlab.FetchScopes,
+}
+
+// gitlabTokenSource mirrors config.GitlabToken and tells where the token
+// comes from.
+func gitlabTokenSource() (string, string) {
+	if tok := os.Getenv("GITLAB_TOKEN"); tok != "" {
+		return tok, "GITLAB_TOKEN"
+	}
+	if tok := config.GitlabToken(); tok != "" {
+		return tok, "config"
+	}
+	return "", ""
 }
 
 // doctorTools lists every executable a kapi run may call, with what a
@@ -61,6 +81,8 @@ var doctorTools = []struct{ name, missing string }{
 	{"php", "needed by PHP frameworks"},
 	{"composer", "needed by PHP frameworks"},
 	{"symfony", "needed by the Symfony framework"},
+	{"laravel", "needed by the Laravel starter kits"},
+	{"cargo", "needed by Tauri"},
 }
 
 // doctorTimeout bounds each external call so a hung tool or an offline
@@ -89,7 +111,7 @@ func HandleDoctor(args []string) {
 
 func printDoctorHelp() {
 	fmt.Println(styles.MutedStyle.Render("  Usage:"))
-	fmt.Println("    " + styles.SelectedStyle.Render("kapi doctor") + "    Check the tools, git identity, GitHub token and shell integration")
+	fmt.Println("    " + styles.SelectedStyle.Render("kapi doctor") + "    Check the tools, git identity, GitHub and GitLab tokens and shell integration")
 	fmt.Println()
 	fmt.Println("  " + styles.DimStyle.Render("Exits with status 1 when a check fails."))
 }
@@ -162,6 +184,25 @@ func runDoctor(ctx context.Context, env doctorEnv) []check {
 					add("GitHub", s.status, "scope "+s.name+" missing", s.usage)
 				}
 			}
+		}
+	}
+
+	if tok, source := env.gitlabToken(); tok == "" {
+		add("GitLab", CHECK_WARN, "no GitLab token: GitLab project creation disabled", "kapi config gitlab.token <token>")
+	} else {
+		add("GitLab", CHECK_OK, "token found ("+source+")", "")
+		sctx, cancel := context.WithTimeout(ctx, doctorTimeout)
+		scopes, err := env.gitlabScopes(sctx, tok)
+		cancel()
+		switch {
+		case err != nil:
+			add("GitLab", CHECK_WARN, "could not check the token scopes: "+err.Error(), "")
+		case slices.Contains(scopes, "api"):
+			add("GitLab", CHECK_OK, "scope api", "")
+		default:
+			// NOTE: a warning, as in the preflight: the GitLab docs do not
+			// name the scope project creation needs.
+			add("GitLab", CHECK_WARN, "scope api missing", "likely needed to create projects")
 		}
 	}
 
