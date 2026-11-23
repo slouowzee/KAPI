@@ -141,6 +141,14 @@ kapi shell-init fish | source
 
 For Nushell and PowerShell, run `kapi shell-init --help`.
 
+### Checking your setup
+
+`kapi doctor` checks everything KAPI relies on before you start the wizard: the tools in your `PATH` (git, node, package managers, php, composer, symfony) with their versions, your git identity, the config file, the GitHub token and its scopes, and the shell integration. It exits with status 1 when a check fails.
+
+```bash
+kapi doctor
+```
+
 
 ---
 

@@ -559,3 +559,31 @@ func TestUpdate_ConcurrentProcessesAreNotLost(t *testing.T) {
 		t.Errorf("got %d favorites, want %d: concurrent processes lost updates", got, processes*25)
 	}
 }
+
+func TestGithubTokenSource(t *testing.T) {
+	tests := []struct {
+		name, env, file, gh string
+		wantTok, wantSrc    string
+	}{
+		{name: "env", env: "e", file: "f", gh: "g", wantTok: "e", wantSrc: "GITHUB_TOKEN"},
+		{name: "config", file: "f", gh: "g", wantTok: "f", wantSrc: "config"},
+		{name: "gh", gh: "g", wantTok: "g", wantSrc: "gh"},
+		{name: "none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupTempHome(t)
+			t.Setenv("GITHUB_TOKEN", tt.env)
+			ghTokenLookup = func() string { return tt.gh }
+			if tt.file != "" {
+				if err := Save(Config{GithubToken: tt.file}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tok, src := GithubTokenSource()
+			if tok != tt.wantTok || src != tt.wantSrc {
+				t.Errorf("GithubTokenSource() = (%q, %q), want (%q, %q)", tok, src, tt.wantTok, tt.wantSrc)
+			}
+		})
+	}
+}
