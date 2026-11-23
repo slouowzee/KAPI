@@ -57,6 +57,9 @@ type RecapModel struct {
 	presetName   string
 	presetStatus string
 	presetErr    bool
+
+	// steps lists the planned steps while the preview is shown, nil otherwise.
+	steps []string
 }
 
 type RecapSummary struct {
@@ -208,9 +211,24 @@ func (m RecapModel) Update(msg tea.Msg) (RecapModel, tea.Cmd) {
 		case "esc":
 			m.backSection = RECAP_SECTION_GIT
 			m.backPressed = true
+		case "p":
+			m.togglePreview()
 		}
 	}
 	return m, nil
+}
+
+// togglePreview shows the steps the scaffold will run, in order, without
+// running anything: Plan only builds them.
+func (m *RecapModel) togglePreview() {
+	if m.steps != nil {
+		m.steps = nil
+		return
+	}
+	m.steps = []string{}
+	for _, step := range scaffold.Plan(m.dir, m.framework, m.pkgs, m.gitCfg, m.pm, m.extras) {
+		m.steps = append(m.steps, step.Label)
+	}
 }
 
 func (m RecapModel) updateNaming(msg tea.KeyMsg) (RecapModel, tea.Cmd) {
@@ -337,6 +355,13 @@ func (m RecapModel) View() string {
 		}
 	}
 
+	if m.steps != nil {
+		sb.WriteString("\n" + styles.SubtitleStyle.Render("  Steps that will run") + "\n")
+		for i, label := range m.steps {
+			fmt.Fprintf(&sb, "  %s %s\n", styles.MutedStyle.Render(fmt.Sprintf("%2d.", i+1)), styles.DimStyle.Render(label))
+		}
+	}
+
 	sb.WriteString("\n")
 	switch {
 	case m.naming:
@@ -344,7 +369,7 @@ func (m RecapModel) View() string {
 	case m.abandonPending:
 		sb.WriteString(styles.MutedStyle.Render("  [y] confirm abandon   [n / esc] cancel") + "\n")
 	default:
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [↵] select / confirm   [esc] back   [q] quit") + "\n")
+		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [↵] select / confirm   [p] preview   [esc] back   [q] quit") + "\n")
 	}
 	return sb.String()
 }

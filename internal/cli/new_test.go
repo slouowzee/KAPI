@@ -101,6 +101,13 @@ func TestParseNew(t *testing.T) {
 		}
 	})
 
+	t.Run("dry run", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "laravel", "--dry-run"}, cfg)
+		if err != nil || !req.dryRun {
+			t.Errorf("dryRun = %v (err %v), want true", req.dryRun, err)
+		}
+	})
+
 	t.Run("false turns a preset option off", func(t *testing.T) {
 		req, err := parseNew([]string{dir, "--preset", "api", "--git=false"}, cfg)
 		if err != nil {
@@ -193,5 +200,12 @@ func TestConfirm(t *testing.T) {
 		if got != tt.want || (err != nil) != tt.wantErr {
 			t.Errorf("confirm(%q) = %v, %v; want %v, err %v", tt.input, got, err, tt.want, tt.wantErr)
 		}
+	}
+}
+
+func TestStepList(t *testing.T) {
+	got := stepList([]scaffold.Step{{Label: "git init"}, {Label: "write LICENSE (MIT)"}})
+	if !strings.Contains(got, " 1. git init") || !strings.Contains(got, " 2. write LICENSE (MIT)") {
+		t.Errorf("stepList = %q", got)
 	}
 }

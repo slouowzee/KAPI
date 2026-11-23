@@ -291,3 +291,31 @@ func TestRecap_SavePresetEscCancels(t *testing.T) {
 		t.Error("esc while naming must only close the input")
 	}
 }
+
+func TestRecap_PreviewSteps(t *testing.T) {
+	fw := registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php"}
+	m := NewRecap(80, 24, RecapSummary{Dir: "/tmp/x/app", Framework: fw, GitCfg: GitConfig{InitLocal: true, InitialCommit: true}})
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	view := m.View()
+	for _, want := range []string{"Steps that will run", "composer create-project laravel/laravel app", "git init", "[p] preview"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("preview view is missing %q", want)
+		}
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	if strings.Contains(m.View(), "Steps that will run") {
+		t.Error("p again must hide the preview")
+	}
+}
+
+func TestRecap_PreviewKeyTypesInPresetName(t *testing.T) {
+	m := NewRecap(80, 24, RecapSummary{Framework: registry.Framework{ID: "x", Ecosystem: "php"}})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	if m.presetName != "xp" || m.steps != nil {
+		t.Errorf("name = %q, preview shown = %v; p must be typed while naming", m.presetName, m.steps != nil)
+	}
+}

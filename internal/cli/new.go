@@ -29,6 +29,8 @@ type newRequest struct {
 	dir string
 	sel preset.Selection
 	yes bool
+	// dryRun prints the steps instead of running them.
+	dryRun bool
 }
 
 const newUsage = `Usage: kapi new <dir> [flags]
@@ -53,6 +55,7 @@ Scaffolds a project without the wizard. Flags override the preset.
   --extras <list>        extra files, comma-separated: readme, gitattributes,
                          nvmrc, security, coc, codeowners, release (or none)
   -y, --yes              scaffold without asking for confirmation
+  --dry-run              print the steps that would run, run nothing
 
 Booleans take =false to turn off what a preset turns on, e.g. --git=false.
 `
@@ -89,6 +92,17 @@ func HandleNew(args []string) {
 			fmt.Println("  " + styles.SubtitleStyle.Render("! "+issue.Message))
 		}
 	}
+	steps := scaffold.Plan(req.dir, s.Framework, s.Packages, s.Git, s.PM, s.Extras)
+	if req.dryRun {
+		if len(issues) > 0 {
+			fmt.Println()
+		}
+		fmt.Print(stepList(steps))
+		if scaffold.HasBlocking(issues) {
+			os.Exit(1)
+		}
+		return
+	}
 	if scaffold.HasBlocking(issues) {
 		os.Exit(1)
 	}
@@ -105,7 +119,7 @@ func HandleNew(args []string) {
 	}
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	err = runSteps(ctx, scaffold.Plan(req.dir, s.Framework, s.Packages, s.Git, s.PM, s.Extras), os.Stdout)
+	err = runSteps(ctx, steps, os.Stdout)
 	stop()
 	scaffold.StopRunningCommands()
 	if err != nil {
@@ -141,6 +155,7 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 	updates := fs.String("updates", "", "")
 	extraFiles := fs.String("extras", "", "")
 	var yes bool
+	dryRun := fs.Bool("dry-run", false, "")
 	fs.BoolVar(&yes, "yes", false, "")
 	fs.BoolVar(&yes, "y", false, "")
 	var pkgs []string
@@ -276,7 +291,7 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 		sel.Git.RepoName = *repoName
 	}
 
-	return newRequest{dir: dir, sel: sel, yes: yes}, nil
+	return newRequest{dir: dir, sel: sel, yes: yes, dryRun: *dryRun}, nil
 }
 
 // splitPackageSpec splits "name@version" (npm, scoped names included) or
@@ -349,6 +364,16 @@ func confirm(in io.Reader) (bool, error) {
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes", nil
+}
+
+// stepList numbers the steps as runSteps would announce them.
+func stepList(steps []scaffold.Step) string {
+	var sb strings.Builder
+	sb.WriteString("  " + styles.SubtitleStyle.Render("Steps that would run") + "\n")
+	for i, step := range steps {
+		fmt.Fprintf(&sb, "  %s %s\n", styles.MutedStyle.Render(fmt.Sprintf("%2d.", i+1)), step.Label)
+	}
+	return sb.String()
 }
 
 // runSteps runs the plan in order and stops at the first failure.

@@ -97,6 +97,9 @@ On the summary screen, **Save as preset** stores your choices (framework, packag
 # From a preset, without confirmation
 kapi new my-api --preset api -y
 
+# Print the steps that would run, run nothing
+kapi new my-api --preset api --dry-run
+
 # From flags only; flags also override a preset
 kapi new my-app --framework nextjs --pm pnpm --pkg zod,clsx --git --remote github-private --ci github \
   --license mit --updates dependabot --extras readme,nvmrc,security
@@ -106,7 +109,7 @@ kapi preset
 kapi preset rm api
 ```
 
-Run `kapi new --help` for every flag. Frameworks whose initializer asks questions (create-next-app, create-vite…) still ask them in the terminal. On failure, created files are kept.
+In the wizard, press `p` on the summary screen for the same list of steps. Run `kapi new --help` for every flag. Frameworks whose initializer asks questions (create-next-app, create-vite…) still ask them in the terminal. On failure, created files are kept.
 
 ### Freezing package versions
 
