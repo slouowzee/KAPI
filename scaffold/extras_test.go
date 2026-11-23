@@ -170,3 +170,18 @@ func TestPlan_ExtrasBeforeCommitAndNvmrcCI(t *testing.T) {
 		t.Errorf("ci.yml must read the .nvmrc, got:\n%s", got)
 	}
 }
+
+func TestExtraSteps_DockerAndDevcontainer(t *testing.T) {
+	stubExtrasEnv(t, "", nil, nil)
+	dir := t.TempDir()
+	ex := extras.Extras{Docker: true, Devcontainer: true}
+	runExtraSteps(t, extraSteps(dir, jsfw("nuxt"), packagemanager.NPM, gitconfig.GitConfig{}, ex))
+	for _, f := range []string{"Dockerfile", "compose.yaml", ".dockerignore", ".devcontainer/devcontainer.json"} {
+		readFile(t, dir, f)
+	}
+
+	steps := extraSteps(t.TempDir(), jsfw("electron"), packagemanager.NPM, gitconfig.GitConfig{}, ex)
+	if hasLabel(steps, "write Dockerfile") || !hasLabel(steps, "write .devcontainer") {
+		t.Errorf("electron steps = %v, want the devcontainer only", stepLabels(steps))
+	}
+}

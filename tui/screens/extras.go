@@ -6,6 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/slouowzee/kapi/internal/extras"
+	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/scaffold"
 	"github.com/slouowzee/kapi/tui/styles"
 )
 
@@ -27,12 +29,12 @@ type ExtrasModel struct {
 	backPressed bool
 }
 
-// NewExtras opens the optional files of a project of the given ecosystem
-// ("php" or "js"), preselecting ex.
-func NewExtras(width, height int, ecosystem string, ex extras.Extras) ExtrasModel {
+// NewExtras opens the optional files of a project using fw, preselecting
+// ex; files that do not apply to fw are hidden and turned off.
+func NewExtras(width, height int, fw registry.Framework, ex extras.Extras) ExtrasModel {
 	m := ExtrasModel{width: width, height: height, ex: ex}
 	for _, f := range extras.Files {
-		if f.JSOnly && ecosystem != "js" {
+		if (f.JSOnly && fw.Ecosystem != "js") || (f.Container && !scaffold.DockerSupported(fw.ID)) {
 			*f.Field(&m.ex) = false
 			continue
 		}

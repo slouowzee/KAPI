@@ -38,6 +38,8 @@ type Extras struct {
 	CodeOfConduct bool   `json:"code_of_conduct,omitempty"`
 	Codeowners    bool   `json:"codeowners,omitempty"`
 	ReleasePlease bool   `json:"release_please,omitempty"`
+	Docker        bool   `json:"docker,omitempty"`
+	Devcontainer  bool   `json:"devcontainer,omitempty"`
 }
 
 // File is one toggleable extra: its `kapi new --extras` name, its label and
@@ -48,6 +50,8 @@ type File struct {
 	Field func(*Extras) *bool
 	// JSOnly files are pointless in a PHP project.
 	JSOnly bool
+	// Container files only apply to frameworks that run as a server.
+	Container bool
 }
 
 var Files = []File{
@@ -58,6 +62,8 @@ var Files = []File{
 	{Name: "coc", Label: "CODE_OF_CONDUCT.md", Field: func(e *Extras) *bool { return &e.CodeOfConduct }},
 	{Name: "codeowners", Label: "CODEOWNERS", Field: func(e *Extras) *bool { return &e.Codeowners }},
 	{Name: "release", Label: "release-please workflow (GitHub)", Field: func(e *Extras) *bool { return &e.ReleasePlease }},
+	{Name: "docker", Label: "Dockerfile, compose.yaml, .dockerignore", Field: func(e *Extras) *bool { return &e.Docker }, Container: true},
+	{Name: "devcontainer", Label: ".devcontainer (VS Code, Codespaces)", Field: func(e *Extras) *bool { return &e.Devcontainer }},
 }
 
 // LicenseLabel names a license key for display.

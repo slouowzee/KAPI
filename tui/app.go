@@ -625,7 +625,7 @@ func (a App) goToPMSelect() (App, tea.Cmd) {
 
 func (a App) goToExtras() (App, tea.Cmd) {
 	a.screen = ScreenExtras
-	a.extras = screens.NewExtras(a.width, a.height, a.selectedFramework.Ecosystem, a.selectedExtras)
+	a.extras = screens.NewExtras(a.width, a.height, a.selectedFramework, a.selectedExtras)
 	return a, a.extras.Init()
 }
 

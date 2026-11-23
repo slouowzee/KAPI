@@ -53,7 +53,8 @@ Scaffolds a project without the wizard. Flags override the preset.
   --license <key>        mit, apache-2.0, gpl-3.0 or none
   --updates <bot>        dependabot, renovate or none
   --extras <list>        extra files, comma-separated: readme, gitattributes,
-                         nvmrc, security, coc, codeowners, release (or none)
+                         nvmrc, security, coc, codeowners, release, docker,
+                         devcontainer (or none)
   -y, --yes              scaffold without asking for confirmation
   --dry-run              print the steps that would run, run nothing
 

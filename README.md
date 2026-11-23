@@ -87,7 +87,7 @@ The tokens and the default package manager can also be changed from the **Settin
 
 ### Extra files
 
-After the git step, the wizard offers optional files, all written before the first commit: a `LICENSE` (MIT, Apache-2.0 or GPL-3.0, text from the GitHub licenses API), Dependabot or Renovate, `README.md` and `.gitattributes` (both only if the framework did not create one), `.nvmrc`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CODEOWNERS` and a release-please workflow. Names and emails come from your git identity, the `CODEOWNERS` login from your GitHub or GitLab token.
+After the git step, the wizard offers optional files, all written before the first commit: a `LICENSE` (MIT, Apache-2.0 or GPL-3.0, text from the GitHub licenses API), Dependabot or Renovate, `README.md` and `.gitattributes` (both only if the framework did not create one), `.nvmrc`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CODEOWNERS`, a release-please workflow, Docker files (`Dockerfile`, `compose.yaml`, `.dockerignore`; web frameworks only, not React Native, Expo, Tauri or Electron) and a `.devcontainer`. Names and emails come from your git identity, the `CODEOWNERS` login from your GitHub or GitLab token.
 
 ### Presets and scripted projects
 

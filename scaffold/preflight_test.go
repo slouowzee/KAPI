@@ -304,6 +304,14 @@ func TestExtrasPreflight(t *testing.T) {
 			wantWarnings: []string{"[fullname] placeholder", "no contact address", "no GitHub token"},
 		},
 		{
+			name:         "docker for a desktop app",
+			fw:           registry.Framework{ID: "electron", Name: "Electron", Ecosystem: "js"},
+			pm:           packagemanager.NPM,
+			ex:           extras.Extras{Docker: true},
+			env:          fakePreflightEnv(nil, identity, "", config.TokenScopes{}, nil),
+			wantWarnings: []string{"no Dockerfile for Electron"},
+		},
+		{
 			name:         "gitlab remote",
 			fw:           fw("laravel"),
 			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},

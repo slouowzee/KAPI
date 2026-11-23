@@ -120,6 +120,25 @@ func extraSteps(targetDir string, fw registry.Framework, pm packagemanager.PM, g
 			return write("CODEOWNERS", "* @"+login+"\n")
 		})
 	}
+	if ex.Docker && DockerSupported(fw.ID) {
+		add("write Dockerfile, compose.yaml and .dockerignore", func(context.Context) error {
+			for rel, content := range map[string]string{
+				"Dockerfile":    dockerfile(fw, pm),
+				"compose.yaml":  composeFile(fw),
+				".dockerignore": dockerignore(fw),
+			} {
+				if err := write(rel, content); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if ex.Devcontainer {
+		add("write .devcontainer/devcontainer.json", func(context.Context) error {
+			return write(filepath.Join(".devcontainer", "devcontainer.json"), devcontainer(filepath.Base(targetDir), fw, pm))
+		})
+	}
 	if ex.ReleasePlease {
 		add("write .github/workflows/release-please.yml", func(context.Context) error {
 			return write(filepath.Join(".github", "workflows", "release-please.yml"), releasePleaseWorkflow(fw))

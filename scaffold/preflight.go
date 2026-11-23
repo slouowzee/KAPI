@@ -261,6 +261,9 @@ func extrasPreflight(env preflightEnv, targetDir string, fw registry.Framework, 
 	if (ex.Security || ex.CodeOfConduct) && env.gitConfig(dir, "user.email") == "" {
 		warning("git user.email is not set: SECURITY.md and CODE_OF_CONDUCT.md get no contact address")
 	}
+	if ex.Docker && !DockerSupported(fw.ID) {
+		warning("no Dockerfile for " + fw.Name + ": it does not run as a server container")
+	}
 	gitlabHost := gitCfg.RemoteHost == "gitlab"
 	if ex.Codeowners {
 		switch {
