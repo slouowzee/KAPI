@@ -15,6 +15,9 @@ import (
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/internal/testutil"
+	"net/http"
+	"net/http/httptest"
 )
 
 func TestRemoteSteps_GithubPrivate_UsesRepoName(t *testing.T) {
@@ -900,5 +903,36 @@ func TestFrameworkSteps_ApiPlatform_UsesSymfonySkeletonAndPack(t *testing.T) {
 	}
 	if !slices.Equal(stepLabels(steps), want) {
 		t.Errorf("steps = %v, want %v", stepLabels(steps), want)
+	}
+}
+
+func TestRemoteSteps_Gitlab(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GITLAB_TOKEN", "glpat-test")
+	var gotPath, gotToken string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotToken = r.URL.Path, r.Header.Get("PRIVATE-TOKEN")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ssh_url_to_repo":"git@gitlab.com:me/repo.git","http_url_to_repo":"https://gitlab.com/me/repo.git"}`))
+	}))
+	defer ts.Close()
+	orig := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	http.DefaultTransport = testutil.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		req2 := req.Clone(req.Context())
+		req2.URL.Scheme, req2.URL.Host = "http", ts.Listener.Addr().String()
+		return orig.RoundTrip(req2)
+	})
+
+	cfg := gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemotePrivate: true, RepoName: "repo", InitialCommit: true}
+	steps := remoteSteps("/tmp/proj", cfg)
+	if len(steps) != 3 || steps[0].Label != "create private GitLab repo: repo" || steps[1].Label != "git remote add origin <gitlab url>" {
+		t.Fatalf("steps = %v", stepLabels(steps))
+	}
+	if err := steps[0].Fn(); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v4/projects" || gotToken != "glpat-test" {
+		t.Errorf("GitLab API called at %q with token %q", gotPath, gotToken)
 	}
 }

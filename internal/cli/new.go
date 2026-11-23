@@ -41,9 +41,10 @@ Scaffolds a project without the wizard. Flags override the preset.
   --git                  initialize a git repository
   --gitignore            merge the universal .gitignore
   --commit               make the initial commit (default true)
-  --remote <value>       github-private, github-public, none or a remote URL
-  --https                use the HTTPS URL of the created GitHub repository
-  --repo-name <name>     GitHub repository name (default: the directory name)
+  --remote <value>       github-private, github-public, gitlab-private,
+                         gitlab-public, none or a remote URL
+  --https                use the HTTPS URL of the created repository
+  --repo-name <name>     created repository name (default: the directory name)
   --collab               add CONTRIBUTING.md and issue/PR templates
   --ci <name>            github, gitlab or none
   -y, --yes              scaffold without asking for confirmation
@@ -203,10 +204,10 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 				flagErr = fmt.Errorf("unknown CI %q: use github, gitlab or none", *ci)
 			}
 		case "remote":
-			switch *remote {
-			case preset.REMOTE_GITHUB_PRIVATE, preset.REMOTE_GITHUB_PUBLIC:
+			switch {
+			case preset.ValidRemote(*remote):
 				p.Git.Remote = *remote
-			case "none":
+			case *remote == "none":
 				p.Git.Remote = ""
 			default:
 				p.Git.Remote = ""
@@ -242,7 +243,7 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 		sel.Git.RemoteURL = remoteURL
 		sel.Git.RemoteHost = gitconfig.InferRemoteHost(remoteURL)
 	}
-	if sel.Git.CreatesGithubRepo() {
+	if sel.Git.CreatesRepo() {
 		sel.Git.RepoName = *repoName
 	}
 

@@ -13,15 +13,21 @@ import (
 type GitConfig = gitconfig.GitConfig
 
 const (
-	gitFieldInit     = 0
-	gitFieldIgnore   = 1
-	gitFieldCommit   = 2
-	gitFieldRemote   = 3
-	gitFieldRepoName = 4
-	gitFieldProtocol = 5
-	gitFieldURL      = 6
-	gitFieldCollab   = 7
-	gitFieldCI       = 8
+	gitFieldInit       = 0
+	gitFieldIgnore     = 1
+	gitFieldCommit     = 2
+	gitFieldRemote     = 3
+	gitFieldRepoName   = 4
+	gitFieldVisibility = 5
+	gitFieldProtocol   = 6
+	gitFieldURL        = 7
+	gitFieldCollab     = 8
+	gitFieldCI         = 9
+)
+
+const (
+	gitVisibilityPrivate = 0
+	gitVisibilityPublic  = 1
 )
 
 const (
@@ -45,10 +51,10 @@ const (
 )
 
 const (
-	gitRemoteSkip          = 0
-	gitRemoteGithubPrivate = 1
-	gitRemoteGithubPublic  = 2
-	gitRemoteExisting      = 3
+	gitRemoteSkip     = 0
+	gitRemoteGithub   = 1
+	gitRemoteGitlab   = 2
+	gitRemoteExisting = 3
 )
 
 const (
@@ -92,6 +98,9 @@ type GitModel struct {
 	collabOpt   int
 	ciOpt       int
 	protocolOpt int
+	// visibilityOpt applies to a repository kapi creates; private by default
+	// so nothing is published by accident.
+	visibilityOpt int
 
 	repoNameInput    string
 	repoNameInputPos int
@@ -137,22 +146,17 @@ func Git(width, height int, targetDir string, cfg GitConfig) GitModel {
 	case cfg.RemoteURL != "":
 		m.remoteOpt = gitRemoteExisting
 		m.urlInput = cfg.RemoteURL
-	case cfg.RemoteHost == "github" && cfg.RemoteHTTPS && cfg.RemotePrivate:
-		m.remoteOpt = gitRemoteGithubPrivate
-		m.protocolOpt = gitProtocolHTTPS
-		m.repoNameInput = cfg.RepoName
-		m.repoNameInputPos = len([]rune(m.repoNameInput))
-	case cfg.RemoteHost == "github" && cfg.RemoteHTTPS:
-		m.remoteOpt = gitRemoteGithubPublic
-		m.protocolOpt = gitProtocolHTTPS
-		m.repoNameInput = cfg.RepoName
-		m.repoNameInputPos = len([]rune(m.repoNameInput))
-	case cfg.RemoteHost == "github" && cfg.RemotePrivate:
-		m.remoteOpt = gitRemoteGithubPrivate
-		m.repoNameInput = cfg.RepoName
-		m.repoNameInputPos = len([]rune(m.repoNameInput))
-	case cfg.RemoteHost == "github" && !cfg.RemotePrivate:
-		m.remoteOpt = gitRemoteGithubPublic
+	case cfg.CreatesRepo():
+		m.remoteOpt = gitRemoteGithub
+		if cfg.CreatesGitlabRepo() {
+			m.remoteOpt = gitRemoteGitlab
+		}
+		if !cfg.RemotePrivate {
+			m.visibilityOpt = gitVisibilityPublic
+		}
+		if cfg.RemoteHTTPS {
+			m.protocolOpt = gitProtocolHTTPS
+		}
 		m.repoNameInput = cfg.RepoName
 		m.repoNameInputPos = len([]rune(m.repoNameInput))
 	default:
@@ -202,14 +206,12 @@ func (m GitModel) Config() GitConfig {
 		cfg.HasExistingRemote = true
 	} else {
 		switch m.remoteOpt {
-		case gitRemoteGithubPrivate:
+		case gitRemoteGithub, gitRemoteGitlab:
 			cfg.RemoteHost = "github"
-			cfg.RemotePrivate = true
-			cfg.RemoteHTTPS = m.protocolOpt == gitProtocolHTTPS
-			cfg.RepoName = strings.TrimSpace(m.repoNameInput)
-		case gitRemoteGithubPublic:
-			cfg.RemoteHost = "github"
-			cfg.RemotePrivate = false
+			if m.remoteOpt == gitRemoteGitlab {
+				cfg.RemoteHost = "gitlab"
+			}
+			cfg.RemotePrivate = m.visibilityOpt == gitVisibilityPrivate
 			cfg.RemoteHTTPS = m.protocolOpt == gitProtocolHTTPS
 			cfg.RepoName = strings.TrimSpace(m.repoNameInput)
 		case gitRemoteExisting:
@@ -218,6 +220,11 @@ func (m GitModel) Config() GitConfig {
 		}
 	}
 	return cfg
+}
+
+// createsRemote reports whether kapi creates the remote repository.
+func (m GitModel) createsRemote() bool {
+	return m.remoteOpt == gitRemoteGithub || m.remoteOpt == gitRemoteGitlab
 }
 
 // hasRepo reports whether a git repository will exist after scaffolding;
@@ -301,11 +308,11 @@ func (m *GitModel) moveCursor(delta int) {
 			next += delta
 			continue
 		}
-		if (next == gitFieldRemote || next == gitFieldRepoName || next == gitFieldProtocol || next == gitFieldURL) && !m.hasRepo() {
+		if (next == gitFieldRemote || next == gitFieldRepoName || next == gitFieldVisibility || next == gitFieldProtocol || next == gitFieldURL) && !m.hasRepo() {
 			next += delta
 			continue
 		}
-		if (next == gitFieldRepoName || next == gitFieldProtocol) && (m.remoteOpt != gitRemoteGithubPrivate && m.remoteOpt != gitRemoteGithubPublic) {
+		if (next == gitFieldRepoName || next == gitFieldVisibility || next == gitFieldProtocol) && !m.createsRemote() {
 			next += delta
 			continue
 		}
@@ -339,10 +346,12 @@ func (m *GitModel) cycleOption(delta int) {
 			return
 		}
 		m.remoteOpt = clamp(m.remoteOpt+delta, 0, 3)
-		if (m.remoteOpt == gitRemoteGithubPrivate || m.remoteOpt == gitRemoteGithubPublic) && m.repoNameInput == "" {
+		if m.createsRemote() && m.repoNameInput == "" {
 			m.repoNameInput = filepath.Base(m.targetDir)
 			m.repoNameInputPos = len([]rune(m.repoNameInput))
 		}
+	case gitFieldVisibility:
+		m.visibilityOpt = clamp(m.visibilityOpt+delta, gitVisibilityPrivate, gitVisibilityPublic)
 	case gitFieldProtocol:
 		m.protocolOpt = clamp(m.protocolOpt+delta, gitProtocolSSH, gitProtocolHTTPS)
 	case gitFieldCollab:
@@ -355,8 +364,8 @@ func (m *GitModel) cycleOption(delta int) {
 func (m *GitModel) handleEnter() {
 	switch m.cursor {
 	case gitFieldRemote:
-		// When switching to GitHub option, pre-fill repo name from dir
-		if m.remoteOpt == gitRemoteGithubPrivate || m.remoteOpt == gitRemoteGithubPublic {
+		// When switching to a created repository, pre-fill its name from the dir
+		if m.createsRemote() {
 			if m.repoNameInput == "" {
 				m.repoNameInput = filepath.Base(m.targetDir)
 				m.repoNameInputPos = len([]rune(m.repoNameInput))
@@ -486,10 +495,11 @@ func (m GitModel) View() string {
 	case m.hasGit && m.detectedURL != "":
 		sb.WriteString(m.renderLockedRow("Remote", m.detectedURL))
 	default:
-		opts := []string{"Skip", "GitHub private", "GitHub public", "Existing URL"}
+		opts := []string{"Skip", "New GitHub repo", "New GitLab repo", "Existing URL"}
 		sb.WriteString(m.renderRow(gitFieldRemote, "Remote", opts, m.remoteOpt))
-		if m.remoteOpt == gitRemoteGithubPrivate || m.remoteOpt == gitRemoteGithubPublic {
+		if m.createsRemote() {
 			sb.WriteString(m.renderRepoNameRow())
+			sb.WriteString(m.renderRow(gitFieldVisibility, "Visibility", []string{"Private", "Public"}, m.visibilityOpt))
 			sb.WriteString(m.renderRow(gitFieldProtocol, "Protocol", []string{"SSH", "HTTPS"}, m.protocolOpt))
 		}
 		if m.remoteOpt == gitRemoteExisting {

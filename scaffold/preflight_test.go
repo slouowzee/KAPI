@@ -31,6 +31,12 @@ func fakePreflightEnv(installed []string, gitValues map[string]string, token str
 	}
 }
 
+func withGitlab(env preflightEnv, token string, scopes []string, err error) preflightEnv {
+	env.gitlabToken = func() string { return token }
+	env.gitlabScopes = func(context.Context, string) ([]string, error) { return scopes, err }
+	return env
+}
+
 func TestPreflight(t *testing.T) {
 	identity := map[string]string{"user.name": "Me", "user.email": "me@example.com"}
 	allTools := []string{"php", "composer", "symfony", "node", "npm", "npx", "pnpm", "git"}
@@ -114,6 +120,39 @@ func TestPreflight(t *testing.T) {
 			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "github"},
 			env:          fakePreflightEnv(allTools, identity, "tok", config.TokenScopes{}, errors.New("offline")),
 			wantWarnings: []string{"could not verify the GitHub token scopes"},
+		},
+		{
+			name:         "gitlab remote without token",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:          withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "", nil, nil),
+			wantBlocking: []string{"GitLab token is required"},
+		},
+		{
+			name:   "gitlab token with api scope",
+			fw:     fw("laravel"),
+			gitCfg: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:    withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "glpat", []string{"api"}, nil),
+		},
+		{
+			name:         "gitlab token without api scope warns",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:          withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "glpat", []string{"read_api"}, nil),
+			wantWarnings: []string{"no api scope"},
+		},
+		{
+			name:         "unverifiable gitlab scopes warn",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:          withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "glpat", nil, errors.New("offline")),
+			wantWarnings: []string{"could not verify the GitLab token scopes"},
+		},
+		{
+			name:   "gitlab URL needs no gitlab token",
+			fw:     fw("laravel"),
+			gitCfg: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemoteURL: "git@gitlab.com:me/app.git"},
+			env:    fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil),
 		},
 		{
 			name:   "existing remote needs no token",

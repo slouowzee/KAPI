@@ -6,12 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/gitconfig"
+	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/registry"
 )
@@ -28,6 +30,9 @@ type preflightEnv struct {
 	gitConfig func(dir, key string) string
 	token     func() string
 	scopes    func(ctx context.Context) (config.TokenScopes, error)
+
+	gitlabToken  func() string
+	gitlabScopes func(ctx context.Context, token string) ([]string, error)
 }
 
 var defaultPreflightEnv = preflightEnv{
@@ -35,6 +40,9 @@ var defaultPreflightEnv = preflightEnv{
 	gitConfig: gitConfigValue,
 	token:     config.GithubToken,
 	scopes:    config.FetchTokenScopes,
+
+	gitlabToken:  config.GitlabToken,
+	gitlabScopes: gitlab.FetchScopes,
 }
 
 func gitConfigValue(dir, key string) string {
@@ -98,6 +106,23 @@ func preflight(ctx context.Context, env preflightEnv, targetDir string, fw regis
 			warning("could not verify the GitHub token scopes: %v", err)
 		} else if !scopes.Repo {
 			blocking("the GitHub token is missing the repo scope needed to create repositories")
+		}
+	}
+	if hasRepo && gitCfg.CreatesGitlabRepo() {
+		if tok := env.gitlabToken(); tok == "" {
+			blocking("a GitLab token is required to create the project: kapi config gitlab.token <token>")
+		} else {
+			ctx, cancel := context.WithTimeout(ctx, scopeCheckTimeout)
+			scopes, err := env.gitlabScopes(ctx, tok)
+			cancel()
+			switch {
+			case err != nil:
+				warning("could not verify the GitLab token scopes: %v", err)
+			case !slices.Contains(scopes, "api"):
+				// NOTE: a warning, not a block: the GitLab docs do not name
+				// the scope project creation needs, api is the known one.
+				warning("the GitLab token has no api scope: creating the project will likely fail")
+			}
 		}
 	}
 

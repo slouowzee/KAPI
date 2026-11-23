@@ -17,7 +17,33 @@ import (
 const (
 	REMOTE_GITHUB_PRIVATE = "github-private"
 	REMOTE_GITHUB_PUBLIC  = "github-public"
+	REMOTE_GITLAB_PRIVATE = "gitlab-private"
+	REMOTE_GITLAB_PUBLIC  = "gitlab-public"
 )
+
+// remoteValue builds the preset value of a created repository.
+func remoteValue(host string, private bool) string {
+	if private {
+		return host + "-private"
+	}
+	return host + "-public"
+}
+
+// parseRemote splits a preset remote value into its host and visibility.
+func parseRemote(v string) (host string, private, ok bool) {
+	switch v {
+	case REMOTE_GITHUB_PRIVATE, REMOTE_GITHUB_PUBLIC, REMOTE_GITLAB_PRIVATE, REMOTE_GITLAB_PUBLIC:
+		host, visibility, _ := strings.Cut(v, "-")
+		return host, visibility == "private", true
+	}
+	return "", false, false
+}
+
+// ValidRemote reports whether v names a repository kapi can create.
+func ValidRemote(v string) bool {
+	_, _, ok := parseRemote(v)
+	return ok
+}
 
 // Selection is everything the scaffold needs besides the directory.
 type Selection struct {
@@ -48,12 +74,9 @@ func From(s Selection) config.Preset {
 		p.Git.CI = s.Git.CI
 	}
 	// NOTE: an existing remote URL belongs to one project; only "create a
-	// GitHub repository" is worth replaying.
-	if s.Git.CreatesGithubRepo() {
-		p.Git.Remote = REMOTE_GITHUB_PUBLIC
-		if s.Git.RemotePrivate {
-			p.Git.Remote = REMOTE_GITHUB_PRIVATE
-		}
+	// repository" is worth replaying.
+	if s.Git.CreatesRepo() {
+		p.Git.Remote = remoteValue(s.Git.RemoteHost, s.Git.RemotePrivate)
 		p.Git.HTTPS = s.Git.RemoteHTTPS
 	}
 	if s.Framework.Ecosystem == "js" && s.PM != packagemanager.None {
@@ -100,9 +123,8 @@ func Resolve(p config.Preset, dir string) (Selection, error) {
 		s.Git.RemoteURL = remoteURL
 		s.Git.RemoteHost = gitconfig.InferRemoteHost(remoteURL)
 		s.Git.HasExistingRemote = true
-	case p.Git.Remote == REMOTE_GITHUB_PRIVATE || p.Git.Remote == REMOTE_GITHUB_PUBLIC:
-		s.Git.RemoteHost = "github"
-		s.Git.RemotePrivate = p.Git.Remote == REMOTE_GITHUB_PRIVATE
+	case ValidRemote(p.Git.Remote):
+		s.Git.RemoteHost, s.Git.RemotePrivate, _ = parseRemote(p.Git.Remote)
 		s.Git.RemoteHTTPS = p.Git.HTTPS
 	}
 	return s, nil

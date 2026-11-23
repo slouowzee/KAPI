@@ -80,7 +80,7 @@ func TestHandleConfig_NoArgsListsUnsetKeys(t *testing.T) {
 	HandleConfig(nil)
 	out := done()
 
-	if strings.Count(out, "(not set)") != 2 {
-		t.Errorf("output = %q, want both keys shown as not set", out)
+	if strings.Count(out, "(not set)") != 3 || !strings.Contains(out, "gitlab.token") {
+		t.Errorf("output = %q, want every key shown as not set", out)
 	}
 }

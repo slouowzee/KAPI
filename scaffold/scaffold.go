@@ -13,6 +13,7 @@ import (
 	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/github"
+	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
@@ -110,7 +111,7 @@ func remoteSteps(targetDir string, gitCfg gitconfig.GitConfig) []Step {
 	// push, so the remote is only registered.
 	hasCommit := gitCfg.InitialCommit || gitCfg.HasExistingGit
 	switch {
-	case gitCfg.CreatesGithubRepo():
+	case gitCfg.CreatesRepo():
 		name := gitCfg.RepoName
 		if name == "" {
 			name = filepath.Base(targetDir)
@@ -122,26 +123,30 @@ func remoteSteps(targetDir string, gitCfg gitconfig.GitConfig) []Step {
 		if private {
 			visibility = "private"
 		}
+		host := "GitHub"
+		if gitCfg.CreatesGitlabRepo() {
+			host = "GitLab"
+		}
 
 		steps := []Step{
 			{
-				Label: "create " + visibility + " GitHub repo: " + name,
+				Label: "create " + visibility + " " + host + " repo: " + name,
 				Fn: func() error {
 					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 					defer cancel()
-					repo, err := github.CreateRepo(ctx, config.GithubToken(), name, private)
+					sshURL, httpsURL, err := createRemoteRepo(ctx, gitCfg, name, private)
 					if err != nil {
 						return err
 					}
-					*remoteURL = repo.SSHURL
+					*remoteURL = sshURL
 					if gitCfg.RemoteHTTPS {
-						*remoteURL = repo.CloneURL
+						*remoteURL = httpsURL
 					}
 					return nil
 				},
 			},
 			{
-				Label: "git remote add origin <github url>",
+				Label: "git remote add origin <" + strings.ToLower(host) + " url>",
 				Fn: func() error {
 					return gitSilentCmd(targetDir, "remote", "add", "origin", *remoteURL).Run()
 				},
@@ -167,6 +172,17 @@ func remoteSteps(targetDir string, gitCfg gitconfig.GitConfig) []Step {
 		}
 		return steps
 	}
+}
+
+// createRemoteRepo creates the repository on the configured host and returns
+// its SSH and HTTPS clone URLs.
+func createRemoteRepo(ctx context.Context, gitCfg gitconfig.GitConfig, name string, private bool) (sshURL, httpsURL string, err error) {
+	if gitCfg.CreatesGitlabRepo() {
+		repo, err := gitlab.CreateRepo(ctx, config.GitlabToken(), name, private)
+		return repo.SSHURL, repo.HTTPURL, err
+	}
+	repo, err := github.CreateRepo(ctx, config.GithubToken(), name, private)
+	return repo.SSHURL, repo.CloneURL, err
 }
 
 func pushStep(targetDir string) Step {

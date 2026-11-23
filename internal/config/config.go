@@ -28,6 +28,18 @@ func GithubToken() string {
 	return ""
 }
 
+// GitlabToken returns the GITLAB_TOKEN environment variable, else the token
+// saved in the config.
+func GitlabToken() string {
+	if tok := os.Getenv("GITLAB_TOKEN"); tok != "" {
+		return tok
+	}
+	if cfg, err := Load(); err == nil {
+		return cfg.GitlabToken
+	}
+	return ""
+}
+
 // ghTokenLookup is a variable so tests never pick up the developer's real
 // gh CLI session.
 var ghTokenLookup = ghAuthToken
@@ -107,6 +119,7 @@ func CheckGitHubScopeError(resp *http.Response) error {
 
 type Config struct {
 	GithubToken           string                            `json:"github_token,omitempty"`
+	GitlabToken           string                            `json:"gitlab_token,omitempty"`
 	PackageManager        string                            `json:"package_manager,omitempty"`
 	Favorites             map[string][]FavoritePackage      `json:"favorites,omitempty"`
 	FreezeVersionPackages map[string][]FreezeVersionPackage `json:"freeze_version_packages,omitempty"`
@@ -131,7 +144,8 @@ type PresetGit struct {
 	Init          bool `json:"init,omitempty"`
 	Gitignore     bool `json:"gitignore,omitempty"`
 	InitialCommit bool `json:"initial_commit,omitempty"`
-	// Remote is "", "github-private" or "github-public".
+	// Remote is "", "github-private", "github-public", "gitlab-private" or
+	// "gitlab-public".
 	Remote string `json:"remote,omitempty"`
 	HTTPS  bool   `json:"https,omitempty"`
 	Collab bool   `json:"collab,omitempty"`

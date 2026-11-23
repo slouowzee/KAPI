@@ -21,7 +21,7 @@ Are you wondering what KAPI is? Well, if I tried to enumerate every single featu
 
 - **Available Environments**: Out-of-the-box support for **JavaScript/TypeScript** and **PHP**, automatically handling their specific package managers (`npm`, `bun`, `composer`, etc.).
 - **Package Browser**: Real-time dependency search (npm, packagist) directly from your terminal, complete with GitHub stars and popularity metrics.
-- **Git & CI Workflows**: Automated `git init`, smart `.gitignore` generation, remote repository creation, and tailored CI/CD workflows (GitHub Actions / GitLab CI).
+- **Git & CI Workflows**: Automated `git init`, smart `.gitignore` generation, GitHub or GitLab repository creation, and tailored CI/CD workflows (GitHub Actions / GitLab CI).
 - **Persistent Configuration**: Save your defaults and tokens via the CLI for faster scaffolding next time.
 
 ## Installation
@@ -73,6 +73,9 @@ You can use KAPI commands to save your preferences for future runs:
 # Add a GitHub token to access git automated features on KAPI
 kapi config github.token "ghp_your_token_here"
 
+# Add a GitLab token (api scope) to create gitlab.com projects
+kapi config gitlab.token "glpat-your_token_here"
+
 # Set a default JS package manager
 kapi config package.manager "bun"
 
@@ -80,7 +83,7 @@ kapi config package.manager "bun"
 kapi config github.token
 ```
 
-The GitHub token and the default package manager can also be changed from the **Settings** screen. A `GITHUB_TOKEN` environment variable takes precedence over the saved token.
+The tokens and the default package manager can also be changed from the **Settings** screen. The `GITHUB_TOKEN` and `GITLAB_TOKEN` environment variables take precedence over the saved tokens.
 
 ### Presets and scripted projects
 

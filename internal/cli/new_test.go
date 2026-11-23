@@ -81,6 +81,16 @@ func TestParseNew(t *testing.T) {
 		}
 	})
 
+	t.Run("gitlab remote", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "laravel", "--git", "--remote", "gitlab-public", "--repo-name", "site"}, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := req.sel.Git; !g.CreatesGitlabRepo() || g.RemotePrivate || g.RepoName != "site" {
+			t.Errorf("git = %+v, want a public GitLab project named site", g)
+		}
+	})
+
 	t.Run("false turns a preset option off", func(t *testing.T) {
 		req, err := parseNew([]string{dir, "--preset", "api", "--git=false"}, cfg)
 		if err != nil {

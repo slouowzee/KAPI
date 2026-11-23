@@ -33,6 +33,15 @@ func (c GitConfig) CreatesGithubRepo() bool {
 	return c.RemoteHost == "github" && c.RemoteURL == "" && !c.HasExistingRemote
 }
 
+// CreatesGitlabRepo reports whether a new GitLab project must be created.
+func (c GitConfig) CreatesGitlabRepo() bool {
+	return c.RemoteHost == "gitlab" && c.RemoteURL == "" && !c.HasExistingRemote
+}
+
+// CreatesRepo reports whether a new repository must be created on
+// RemoteHost, GitHub or GitLab.
+func (c GitConfig) CreatesRepo() bool { return c.CreatesGithubRepo() || c.CreatesGitlabRepo() }
+
 // Summary describes the choices in one line, as the summary screen shows them.
 func (c GitConfig) Summary() string {
 	var parts []string
@@ -49,8 +58,8 @@ func (c GitConfig) Summary() string {
 		}
 	}
 	switch {
-	case c.CreatesGithubRepo():
-		v := "github"
+	case c.CreatesRepo():
+		v := c.RemoteHost
 		visibility := "public"
 		if c.RemotePrivate {
 			visibility = "private"

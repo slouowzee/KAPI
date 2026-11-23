@@ -124,6 +124,16 @@ func TestResolve_Git(t *testing.T) {
 			wantCfg: gitconfig.GitConfig{InitLocal: true, InitialCommit: true, HasExistingGit: true, RemoteHost: "github"},
 		},
 		{
+			name:    "new repo creates the GitLab project",
+			git:     config.PresetGit{Init: true, Remote: REMOTE_GITLAB_PRIVATE, HTTPS: true},
+			wantCfg: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemotePrivate: true, RemoteHTTPS: true},
+		},
+		{
+			name:    "unknown remote value is ignored",
+			git:     config.PresetGit{Init: true, Remote: "bitbucket-private"},
+			wantCfg: gitconfig.GitConfig{InitLocal: true},
+		},
+		{
 			name:    "no repository, no remote",
 			git:     config.PresetGit{Remote: REMOTE_GITHUB_PRIVATE},
 			wantCfg: gitconfig.GitConfig{},
@@ -167,5 +177,12 @@ func TestSaveRemove(t *testing.T) {
 	}
 	if found, _ := Remove("api"); found {
 		t.Error("Remove of a missing preset reported found")
+	}
+}
+
+func TestFrom_GitlabRemote(t *testing.T) {
+	p := From(Selection{Git: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemoteHTTPS: true}})
+	if p.Git.Remote != REMOTE_GITLAB_PUBLIC || !p.Git.HTTPS {
+		t.Errorf("git = %+v, want a public GitLab project over HTTPS", p.Git)
 	}
 }
