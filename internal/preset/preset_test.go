@@ -2,9 +2,11 @@ package preset
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
@@ -184,5 +186,22 @@ func TestFrom_GitlabRemote(t *testing.T) {
 	p := From(Selection{Git: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemoteHTTPS: true}})
 	if p.Git.Remote != REMOTE_GITLAB_PUBLIC || !p.Git.HTTPS {
 		t.Errorf("git = %+v, want a public GitLab project over HTTPS", p.Git)
+	}
+}
+
+func TestFromResolve_Extras(t *testing.T) {
+	stubGit(t, false, "")
+	fw, err := Framework("nextjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := extras.Extras{License: extras.LICENSE_MIT, Updates: extras.UPDATES_RENOVATE, Security: true}
+	p := From(Selection{Framework: fw, Extras: ex})
+	s, err := Resolve(p, "/tmp/app")
+	if err != nil || s.Extras != ex {
+		t.Errorf("extras = %+v (err %v), want %+v", s.Extras, err, ex)
+	}
+	if summary, _ := Summary(p); !strings.Contains(summary, "MIT · Renovate · security") {
+		t.Errorf("Summary() = %q, want the extras listed", summary)
 	}
 }

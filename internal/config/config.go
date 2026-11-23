@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/slouowzee/kapi/internal/extras"
 )
 
 func GithubToken() string {
@@ -133,6 +135,7 @@ type Preset struct {
 	Packages       []PresetPackage `json:"packages,omitempty"`
 	PackageManager string          `json:"package_manager,omitempty"`
 	Git            PresetGit       `json:"git"`
+	Extras         extras.Extras   `json:"extras"`
 }
 
 type PresetPackage struct {

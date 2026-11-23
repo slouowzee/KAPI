@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/github"
 	"github.com/slouowzee/kapi/internal/gitlab"
@@ -34,6 +35,7 @@ func Plan(
 	selectedPkgs []packages.Package,
 	gitCfg gitconfig.GitConfig,
 	pm packagemanager.PM,
+	ex extras.Extras,
 ) []Step {
 	var steps []Step
 
@@ -69,10 +71,11 @@ func Plan(
 	if gitCfg.Collab {
 		steps = append(steps, collabFileSteps(targetDir)...)
 	}
+	steps = append(steps, extraSteps(targetDir, fw, pm, gitCfg, ex)...)
 
 	switch gitCfg.CI {
 	case "github":
-		steps = append(steps, ciGithubStep(targetDir, fw, pm))
+		steps = append(steps, ciGithubStep(targetDir, fw, pm, ex.Nvmrc))
 	case "gitlab":
 		steps = append(steps, ciGitlabStep(targetDir, fw, pm))
 	}
@@ -483,11 +486,17 @@ func collabFileSteps(targetDir string) []Step {
 	}
 }
 
-func ciGithubStep(targetDir string, fw registry.Framework, pm packagemanager.PM) Step {
+// ciGithubStep writes the workflow; with an .nvmrc, setup-node reads the
+// Node version from it instead of the pinned one.
+func ciGithubStep(targetDir string, fw registry.Framework, pm packagemanager.PM, nvmrc bool) Step {
 	path := filepath.Join(".github", "workflows", "ci.yml")
+	content := githubActionsCI(fw, pm)
+	if nvmrc && fw.Ecosystem == "js" {
+		content = strings.ReplaceAll(content, "node-version: '24'", "node-version-file: .nvmrc")
+	}
 	return Step{
 		Label: "write " + path,
-		Fn:    writeFileFn(targetDir, path, githubActionsCI(fw, pm)),
+		Fn:    writeFileFn(targetDir, path, content),
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 )
@@ -51,7 +52,7 @@ func TestComposerPackageName(t *testing.T) {
 }
 
 func TestVanillaPhp_UsesValidComposerName(t *testing.T) {
-	steps := Plan("/tmp/x/My App", fw("vanilla-php"), nil, gitconfig.GitConfig{}, packagemanager.None)
+	steps := Plan("/tmp/x/My App", fw("vanilla-php"), nil, gitconfig.GitConfig{}, packagemanager.None, extras.Extras{})
 	found := false
 	for _, s := range steps {
 		if strings.Contains(s.Label, "composer init") {

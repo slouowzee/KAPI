@@ -91,6 +91,16 @@ func TestParseNew(t *testing.T) {
 		}
 	})
 
+	t.Run("extras", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "nextjs", "--license", "mit", "--updates", "renovate", "--extras", "readme,coc"}, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ex := req.sel.Extras; ex.License != "mit" || ex.Updates != "renovate" || !ex.Readme || !ex.CodeOfConduct || ex.Security {
+			t.Errorf("extras = %+v", ex)
+		}
+	})
+
 	t.Run("false turns a preset option off", func(t *testing.T) {
 		req, err := parseNew([]string{dir, "--preset", "api", "--git=false"}, cfg)
 		if err != nil {
@@ -121,6 +131,9 @@ func TestParseNew(t *testing.T) {
 		"unknown CI":           {dir, "--framework", "nextjs", "--ci", "jenkins"},
 		"unknown flag":         {dir, "--framework", "nextjs", "--nope"},
 		"flag missing a value": {dir, "--framework"},
+		"unknown license":      {dir, "--framework", "nextjs", "--license", "wtfpl"},
+		"unknown update bot":   {dir, "--framework", "nextjs", "--updates", "greenkeeper"},
+		"unknown extra":        {dir, "--framework", "nextjs", "--extras", "readme,nope"},
 	}
 	for name, args := range errorCases {
 		t.Run(name, func(t *testing.T) {

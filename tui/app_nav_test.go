@@ -71,7 +71,7 @@ func editSection(t *testing.T, a App, ups int) App {
 func TestNav_EditFolderAndGoBackToSummary(t *testing.T) {
 	a := recapApp(t)
 
-	a = editSection(t, a, 4) // confirm -> git -> packages -> framework -> folder
+	a = editSection(t, a, 5) // confirm -> extras -> git -> packages -> framework -> folder
 	if a.screen != ScreenFolder || !a.editMode {
 		t.Fatalf("screen=%v editMode=%v, want folder in edit mode", a.screen, a.editMode)
 	}
@@ -98,7 +98,7 @@ func TestNav_EditFramework(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := recapApp(t)
-			a = editSection(t, a, 3)
+			a = editSection(t, a, 4)
 			if a.screen != ScreenEcosystem {
 				t.Fatalf("screen = %v, want ScreenEcosystem", a.screen)
 			}
@@ -120,7 +120,7 @@ func TestNav_EditFramework(t *testing.T) {
 
 func TestNav_CancelPackageEditRestoresCart(t *testing.T) {
 	a := recapApp(t)
-	a = editSection(t, a, 2)
+	a = editSection(t, a, 3)
 	if a.screen != ScreenPackages {
 		t.Fatalf("screen = %v, want ScreenPackages", a.screen)
 	}
@@ -151,7 +151,7 @@ func TestNav_AbandonResetsSelections(t *testing.T) {
 	}
 }
 
-func TestNav_GitDoneRoutesByEcosystem(t *testing.T) {
+func TestNav_ExtrasDoneRoutesByEcosystem(t *testing.T) {
 	tests := []struct {
 		name       string
 		fw         registry.Framework
@@ -167,23 +167,43 @@ func TestNav_GitDoneRoutesByEcosystem(t *testing.T) {
 			a.git = screens.Git(80, 24, a.selectedDir, screens.GitConfig{InitLocal: true, CI: "none"})
 
 			a, _ = send(t, a, key("enter"))
+			if a.screen != ScreenExtras {
+				t.Fatalf("screen = %v, want the extra files after git", a.screen)
+			}
+			a, _ = send(t, a, key("right"), key("enter")) // MIT license
 
-			if a.screen != tt.wantScreen {
-				t.Errorf("screen = %v, want %v", a.screen, tt.wantScreen)
+			if a.screen != tt.wantScreen || a.selectedExtras.License != "mit" {
+				t.Errorf("screen = %v license = %q, want %v with MIT", a.screen, a.selectedExtras.License, tt.wantScreen)
 			}
 		})
 	}
 }
 
-func TestNav_PMSelectBackReturnsToGit(t *testing.T) {
+func TestNav_PMSelectBackReturnsToExtras(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	a := App{width: 80, height: 24, selectedFramework: registry.Framework{ID: "nextjs", Ecosystem: "js"}, defaultPM: packagemanager.Bun}
 	a, _ = a.goToPMSelect()
 
 	a, _ = send(t, a, key("esc"))
 
+	if a.screen != ScreenExtras {
+		t.Errorf("screen = %v, want ScreenExtras", a.screen)
+	}
+	a, _ = send(t, a, key("esc"))
 	if a.screen != ScreenGit {
-		t.Errorf("screen = %v, want ScreenGit", a.screen)
+		t.Errorf("screen = %v, want ScreenGit after the extra files", a.screen)
+	}
+}
+
+func TestNav_EditExtrasFromSummary(t *testing.T) {
+	a := recapApp(t)
+	a = editSection(t, a, 1)
+	if a.screen != ScreenExtras || !a.editMode {
+		t.Fatalf("screen=%v editMode=%v, want the extra files in edit mode", a.screen, a.editMode)
+	}
+	a, _ = send(t, a, key("down"), key("right"), key("enter")) // Dependabot
+	if a.screen != ScreenRecap || a.selectedExtras.Updates != "dependabot" {
+		t.Errorf("screen=%v updates=%q, want the summary with Dependabot", a.screen, a.selectedExtras.Updates)
 	}
 }
 

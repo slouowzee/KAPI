@@ -85,16 +85,21 @@ kapi config github.token
 
 The tokens and the default package manager can also be changed from the **Settings** screen. The `GITHUB_TOKEN` and `GITLAB_TOKEN` environment variables take precedence over the saved tokens.
 
+### Extra files
+
+After the git step, the wizard offers optional files, all written before the first commit: a `LICENSE` (MIT, Apache-2.0 or GPL-3.0, text from the GitHub licenses API), Dependabot or Renovate, `README.md` and `.gitattributes` (both only if the framework did not create one), `.nvmrc`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CODEOWNERS` and a release-please workflow. Names and emails come from your git identity, the `CODEOWNERS` login from your GitHub or GitLab token.
+
 ### Presets and scripted projects
 
-On the summary screen, **Save as preset** stores your choices (framework, packages, package manager, git, CI) under a name. Replay it from **Start from a preset** on the home screen, or without the wizard:
+On the summary screen, **Save as preset** stores your choices (framework, packages, package manager, git, CI, extra files) under a name. Replay it from **Start from a preset** on the home screen, or without the wizard:
 
 ```bash
 # From a preset, without confirmation
 kapi new my-api --preset api -y
 
 # From flags only; flags also override a preset
-kapi new my-app --framework nextjs --pm pnpm --pkg zod,clsx --git --remote github-private --ci github
+kapi new my-app --framework nextjs --pm pnpm --pkg zod,clsx --git --remote github-private --ci github \
+  --license mit --updates dependabot --extras readme,nvmrc,security
 
 # List / remove presets
 kapi preset

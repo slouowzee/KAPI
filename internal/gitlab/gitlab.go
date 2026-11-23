@@ -75,18 +75,12 @@ func CreateRepo(ctx context.Context, token, name string, private bool) (Repo, er
 }
 
 func reusableRepo(ctx context.Context, client *http.Client, token, name, visibility string) (Repo, bool) {
-	resp, data, err := do(ctx, client, token, http.MethodGet, apiURL+"/user", nil)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return Repo{}, false
-	}
-	var user struct {
-		Username string `json:"username"`
-	}
-	if json.Unmarshal(data, &user) != nil || user.Username == "" {
+	username, err := username(ctx, client, token)
+	if err != nil {
 		return Repo{}, false
 	}
 
-	resp, data, err = do(ctx, client, token, http.MethodGet, apiURL+"/projects/"+url.PathEscape(user.Username+"/"+name), nil)
+	resp, data, err := do(ctx, client, token, http.MethodGet, apiURL+"/projects/"+url.PathEscape(username+"/"+name), nil)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return Repo{}, false
 	}
@@ -100,6 +94,28 @@ func reusableRepo(ctx context.Context, client *http.Client, token, name, visibil
 		return Repo{}, false
 	}
 	return repo, true
+}
+
+// Username returns the username of the token's user.
+func Username(ctx context.Context, token string) (string, error) {
+	if token == "" {
+		return "", ErrNoToken
+	}
+	return username(ctx, &http.Client{Timeout: clientTimeout}, token)
+}
+
+func username(ctx context.Context, client *http.Client, token string) (string, error) {
+	resp, data, err := do(ctx, client, token, http.MethodGet, apiURL+"/user", nil)
+	if err != nil {
+		return "", err
+	}
+	var user struct {
+		Username string `json:"username"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(data, &user) != nil || user.Username == "" {
+		return "", fmt.Errorf("GitLab API (HTTP %d): %s", resp.StatusCode, apiMessage(data))
+	}
+	return user.Username, nil
 }
 
 // FetchScopes returns the scopes of the personal access token.

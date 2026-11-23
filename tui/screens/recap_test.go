@@ -241,8 +241,8 @@ func TestRecap_CursorReachesAbandon(t *testing.T) {
 func TestRecap_PHPSkipsPackageManagerRow(t *testing.T) {
 	m := NewRecap(80, 24, RecapSummary{Framework: registry.Framework{ID: "laravel", Ecosystem: "php"}})
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	if RecapSection(m.cursor) != RECAP_SECTION_GIT {
-		t.Errorf("cursor = %d, want RECAP_SECTION_GIT (package manager row skipped)", m.cursor)
+	if RecapSection(m.cursor) != RECAP_SECTION_EXTRAS {
+		t.Errorf("cursor = %d, want RECAP_SECTION_EXTRAS (package manager row skipped)", m.cursor)
 	}
 }
 

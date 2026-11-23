@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/internal/packagemanager"
@@ -225,4 +226,42 @@ func HasBlocking(issues []Issue) bool {
 		}
 	}
 	return false
+}
+
+// ExtrasPreflight checks what the extra files need. Nothing here blocks but
+// a missing node for .nvmrc: the files are still written, with placeholders.
+func ExtrasPreflight(targetDir string, fw registry.Framework, gitCfg gitconfig.GitConfig, pm packagemanager.PM, ex extras.Extras) []Issue {
+	return extrasPreflight(defaultPreflightEnv, targetDir, fw, gitCfg, pm, ex)
+}
+
+func extrasPreflight(env preflightEnv, targetDir string, fw registry.Framework, gitCfg gitconfig.GitConfig, pm packagemanager.PM, ex extras.Extras) []Issue {
+	var issues []Issue
+	warning := func(msg string) { issues = append(issues, Issue{Message: msg}) }
+	dir := existingDir(targetDir)
+
+	// NOTE: npm, pnpm and Yarn already require node; only Bun does not.
+	if ex.Nvmrc && fw.Ecosystem == "js" && pm == packagemanager.Bun {
+		if _, err := env.lookPath("node"); err != nil {
+			issues = append(issues, Issue{Blocking: true, Message: "node is not installed or not in PATH: needed to write .nvmrc"})
+		}
+	}
+	if ex.License == extras.LICENSE_MIT && env.gitConfig(dir, "user.name") == "" {
+		warning("git user.name is not set: the MIT license keeps its [fullname] placeholder")
+	}
+	if (ex.Security || ex.CodeOfConduct) && env.gitConfig(dir, "user.email") == "" {
+		warning("git user.email is not set: SECURITY.md and CODE_OF_CONDUCT.md get no contact address")
+	}
+	gitlabHost := gitCfg.RemoteHost == "gitlab"
+	if ex.Codeowners {
+		switch {
+		case gitlabHost && env.gitlabToken() == "":
+			warning("no GitLab token to read your username: CODEOWNERS gets a placeholder")
+		case !gitlabHost && env.token() == "":
+			warning("no GitHub token to read your login: CODEOWNERS gets a placeholder")
+		}
+	}
+	if gitlabHost && (ex.ReleasePlease || ex.Updates == extras.UPDATES_DEPENDABOT) {
+		warning("release-please and Dependabot run on GitHub only: they do nothing on a GitLab remote")
+	}
+	return issues
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
@@ -451,7 +452,7 @@ func TestPlan_GitSteps(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			steps := Plan("/tmp/x/app", fw("laravel"), nil, tt.cfg, packagemanager.None)
+			steps := Plan("/tmp/x/app", fw("laravel"), nil, tt.cfg, packagemanager.None, extras.Extras{})
 			if got := hasLabel(steps, "git init"); got != tt.wantInit {
 				t.Errorf("git init present = %v, want %v (%v)", got, tt.wantInit, stepLabels(steps))
 			}
@@ -489,7 +490,7 @@ func TestPlan_CollabAndCIAreCommittedBeforePush(t *testing.T) {
 		RemoteHost:    "custom",
 		RemoteURL:     "git@host:me/app.git",
 	}
-	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None)
+	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None, extras.Extras{})
 
 	commit := indexOfLabel(steps, "git add -A")
 	order := []struct {
@@ -519,7 +520,7 @@ func TestPlan_CollabAndCIAreCommittedBeforePush(t *testing.T) {
 
 func TestPlan_CollabWithoutRemote_NoDevPush(t *testing.T) {
 	cfg := gitconfig.GitConfig{InitLocal: true, InitialCommit: true, Collab: true}
-	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None)
+	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None, extras.Extras{})
 
 	if indexOfLabel(steps, "git push") != -1 {
 		t.Errorf("no push expected without remote, got %v", stepLabels(steps))
@@ -669,7 +670,7 @@ func TestFrameworkSteps_ViteTemplateFlags(t *testing.T) {
 }
 
 func TestPlan_JSWithoutPackageManager_DefaultsToNpm(t *testing.T) {
-	steps := Plan("/tmp/x/app", jsfw("nestjs"), nil, gitconfig.GitConfig{}, packagemanager.None)
+	steps := Plan("/tmp/x/app", jsfw("nestjs"), nil, gitconfig.GitConfig{}, packagemanager.None, extras.Extras{})
 	if want := "npx @nestjs/cli@latest new app --package-manager npm"; steps[0].Label != want {
 		t.Errorf("label = %q, want %q", steps[0].Label, want)
 	}

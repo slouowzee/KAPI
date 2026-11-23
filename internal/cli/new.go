@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
@@ -47,6 +48,10 @@ Scaffolds a project without the wizard. Flags override the preset.
   --repo-name <name>     created repository name (default: the directory name)
   --collab               add CONTRIBUTING.md and issue/PR templates
   --ci <name>            github, gitlab or none
+  --license <key>        mit, apache-2.0, gpl-3.0 or none
+  --updates <bot>        dependabot, renovate or none
+  --extras <list>        extra files, comma-separated: readme, gitattributes,
+                         nvmrc, security, coc, codeowners, release (or none)
   -y, --yes              scaffold without asking for confirmation
 
 Booleans take =false to turn off what a preset turns on, e.g. --git=false.
@@ -75,6 +80,7 @@ func HandleNew(args []string) {
 	ctx := context.Background()
 	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	issues := scaffold.Preflight(pctx, req.dir, s.Framework, s.Git, s.PM, len(s.Packages) > 0)
+	issues = append(issues, scaffold.ExtrasPreflight(req.dir, s.Framework, s.Git, s.PM, s.Extras)...)
 	cancel()
 	for _, issue := range issues {
 		if issue.Blocking {
@@ -99,7 +105,7 @@ func HandleNew(args []string) {
 	}
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	err = runSteps(ctx, scaffold.Plan(req.dir, s.Framework, s.Packages, s.Git, s.PM), os.Stdout)
+	err = runSteps(ctx, scaffold.Plan(req.dir, s.Framework, s.Packages, s.Git, s.PM, s.Extras), os.Stdout)
 	stop()
 	scaffold.StopRunningCommands()
 	if err != nil {
@@ -131,6 +137,9 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 	repoName := fs.String("repo-name", "", "")
 	collab := fs.Bool("collab", false, "")
 	ci := fs.String("ci", "", "")
+	license := fs.String("license", "", "")
+	updates := fs.String("updates", "", "")
+	extraFiles := fs.String("extras", "", "")
 	var yes bool
 	fs.BoolVar(&yes, "yes", false, "")
 	fs.BoolVar(&yes, "y", false, "")
@@ -202,6 +211,26 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 				p.Git.CI = ""
 			default:
 				flagErr = fmt.Errorf("unknown CI %q: use github, gitlab or none", *ci)
+			}
+		case "license":
+			if *license == "none" {
+				*license = ""
+			}
+			if !extras.ValidLicense(*license) {
+				flagErr = fmt.Errorf("unknown license %q: use mit, apache-2.0, gpl-3.0 or none", *license)
+			}
+			p.Extras.License = *license
+		case "updates":
+			if *updates == "none" {
+				*updates = ""
+			}
+			if !extras.ValidUpdates(*updates) {
+				flagErr = fmt.Errorf("unknown update bot %q: use dependabot, renovate or none", *updates)
+			}
+			p.Extras.Updates = *updates
+		case "extras":
+			if err := p.Extras.SetFiles(*extraFiles); err != nil {
+				flagErr = err
 			}
 		case "remote":
 			switch {
@@ -302,6 +331,7 @@ func newPlan(req newRequest) string {
 	}
 	row("Packages", strings.Join(names, ", "))
 	row("Git", s.Git.Summary())
+	row("Extra files", s.Extras.Summary())
 	if s.Framework.Ecosystem == "js" {
 		row("Package manager", s.PM.String())
 	}

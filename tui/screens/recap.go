@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/preset"
@@ -22,6 +23,7 @@ const (
 	RECAP_SECTION_FRAMEWORK
 	RECAP_SECTION_PACKAGES
 	RECAP_SECTION_GIT
+	RECAP_SECTION_EXTRAS
 	RECAP_SECTION_PM
 	RECAP_SECTION_CONFIRM
 	RECAP_SECTION_SAVE_PRESET
@@ -37,6 +39,7 @@ type RecapModel struct {
 	pkgs      []packages.Package
 	gitCfg    GitConfig
 	pm        packagemanager.PM
+	extras    extras.Extras
 
 	cursor int
 
@@ -62,6 +65,7 @@ type RecapSummary struct {
 	Pkgs      []packages.Package
 	GitCfg    GitConfig
 	PM        packagemanager.PM
+	Extras    extras.Extras
 }
 
 func NewRecap(width, height int, s RecapSummary) RecapModel {
@@ -73,6 +77,7 @@ func NewRecap(width, height int, s RecapSummary) RecapModel {
 		pkgs:      s.Pkgs,
 		gitCfg:    s.GitCfg,
 		pm:        s.PM,
+		extras:    s.Extras,
 		cursor:    int(RECAP_SECTION_CONFIRM),
 		checking:  true,
 	}
@@ -92,6 +97,9 @@ var savePreset = preset.Save
 
 // runPreflight is a variable so tests do not depend on the machine's tools.
 var runPreflight = scaffold.Preflight
+
+// extrasPreflight is a variable for the same reason.
+var extrasPreflight = scaffold.ExtrasPreflight
 
 const preflightTimeout = 15 * time.Second
 
@@ -114,11 +122,12 @@ func (m RecapModel) BackSection() RecapSection { return m.backSection }
 func (m *RecapModel) ConsumeBack() { m.backPressed = false }
 
 func (m RecapModel) Init() tea.Cmd {
-	dir, fw, gitCfg, pm, withPackages := m.dir, m.framework, m.gitCfg, m.pm, len(m.pkgs) > 0
+	dir, fw, gitCfg, pm, withPackages, ex := m.dir, m.framework, m.gitCfg, m.pm, len(m.pkgs) > 0, m.extras
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), preflightTimeout)
 		defer cancel()
-		return preflightDoneMsg{issues: runPreflight(ctx, dir, fw, gitCfg, pm, withPackages)}
+		issues := runPreflight(ctx, dir, fw, gitCfg, pm, withPackages)
+		return preflightDoneMsg{issues: append(issues, extrasPreflight(dir, fw, gitCfg, pm, ex)...)}
 	}
 }
 
@@ -222,7 +231,7 @@ func (m RecapModel) updateNaming(msg tea.KeyMsg) (RecapModel, tea.Cmd) {
 			break
 		}
 		m.naming = false
-		p := preset.From(preset.Selection{Framework: m.framework, Packages: m.pkgs, Git: m.gitCfg, PM: m.pm})
+		p := preset.From(preset.Selection{Framework: m.framework, Packages: m.pkgs, Git: m.gitCfg, PM: m.pm, Extras: m.extras})
 		return m, func() tea.Msg { return presetSavedMsg{name: name, err: savePreset(name, p)} }
 	}
 	return m, nil
@@ -242,6 +251,7 @@ func (m RecapModel) View() string {
 		{section: RECAP_SECTION_FRAMEWORK, label: "Framework", value: m.framework.Name},
 		{section: RECAP_SECTION_PACKAGES, label: "Packages", value: m.packagesValue()},
 		{section: RECAP_SECTION_GIT, label: "Git", value: m.gitCfg.Summary()},
+		{section: RECAP_SECTION_EXTRAS, label: "Extra files", value: m.extras.Summary()},
 	}
 	if !isPhp {
 		rows = append(rows, recapRow{section: RECAP_SECTION_PM, label: "Package manager", value: pmDisplayLabel(m.pm)})

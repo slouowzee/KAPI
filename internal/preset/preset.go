@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
@@ -51,6 +52,7 @@ type Selection struct {
 	Packages  []packages.Package
 	Git       gitconfig.GitConfig
 	PM        packagemanager.PM
+	Extras    extras.Extras
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,40}$`)
@@ -63,6 +65,7 @@ func ValidName(name string) bool { return nameRe.MatchString(name) }
 func From(s Selection) config.Preset {
 	p := config.Preset{
 		Framework: s.Framework.ID,
+		Extras:    s.Extras,
 		Git: config.PresetGit{
 			Init:          s.Git.InitLocal,
 			Gitignore:     s.Git.UniversalGitignore,
@@ -99,7 +102,7 @@ func Resolve(p config.Preset, dir string) (Selection, error) {
 	if err != nil {
 		return Selection{}, err
 	}
-	s := Selection{Framework: fw}
+	s := Selection{Framework: fw, Extras: p.Extras}
 	if fw.Ecosystem == "js" {
 		s.PM = packagemanager.Parse(p.PackageManager)
 	}
@@ -189,6 +192,9 @@ func Summary(p config.Preset) (string, error) {
 	}
 	if p.Git.CI != "" {
 		parts = append(parts, p.Git.CI+" CI")
+	}
+	if extra := p.Extras.Summary(); extra != "none" {
+		parts = append(parts, strings.ReplaceAll(extra, "  ·  ", " · "))
 	}
 	return strings.Join(parts, " · "), nil
 }

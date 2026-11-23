@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/registry"
@@ -264,6 +265,66 @@ func TestInstallPreflight(t *testing.T) {
 				got = append(got, issue.Message)
 			}
 			assertIssues(t, "blocking", got, tt.want)
+		})
+	}
+}
+
+func TestExtrasPreflight(t *testing.T) {
+	identity := map[string]string{"user.name": "Me", "user.email": "me@example.com"}
+	tests := []struct {
+		name         string
+		fw           registry.Framework
+		pm           packagemanager.PM
+		gitCfg       gitconfig.GitConfig
+		ex           extras.Extras
+		env          preflightEnv
+		wantBlocking []string
+		wantWarnings []string
+	}{
+		{
+			name: "everything available",
+			fw:   jsfw("nextjs"),
+			pm:   packagemanager.Bun,
+			ex:   extras.Extras{License: extras.LICENSE_MIT, Nvmrc: true, Security: true, Codeowners: true, ReleasePlease: true},
+			env:  fakePreflightEnv([]string{"node"}, identity, "tok", config.TokenScopes{}, nil),
+		},
+		{
+			name:         "bun project without node for .nvmrc",
+			fw:           jsfw("nextjs"),
+			pm:           packagemanager.Bun,
+			ex:           extras.Extras{Nvmrc: true},
+			env:          fakePreflightEnv(nil, identity, "", config.TokenScopes{}, nil),
+			wantBlocking: []string{"needed to write .nvmrc"},
+		},
+		{
+			name:         "missing identity and token",
+			fw:           fw("laravel"),
+			ex:           extras.Extras{License: extras.LICENSE_MIT, CodeOfConduct: true, Codeowners: true},
+			env:          fakePreflightEnv(nil, map[string]string{}, "", config.TokenScopes{}, nil),
+			wantWarnings: []string{"[fullname] placeholder", "no contact address", "no GitHub token"},
+		},
+		{
+			name:         "gitlab remote",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			ex:           extras.Extras{Codeowners: true, Updates: extras.UPDATES_DEPENDABOT},
+			env:          withGitlab(fakePreflightEnv(nil, identity, "github-tok", config.TokenScopes{}, nil), "", nil, nil),
+			wantWarnings: []string{"no GitLab token", "GitHub only"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := extrasPreflight(tt.env, t.TempDir(), tt.fw, tt.gitCfg, tt.pm, tt.ex)
+			var blocking, warnings []string
+			for _, issue := range issues {
+				if issue.Blocking {
+					blocking = append(blocking, issue.Message)
+				} else {
+					warnings = append(warnings, issue.Message)
+				}
+			}
+			assertIssues(t, "blocking", blocking, tt.wantBlocking)
+			assertIssues(t, "warning", warnings, tt.wantWarnings)
 		})
 	}
 }
