@@ -118,6 +118,16 @@ func TestParseNew(t *testing.T) {
 		}
 	})
 
+	t.Run("elysia always uses bun", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "elysia", "--pm", "pnpm"}, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.sel.PM != packagemanager.Bun {
+			t.Errorf("pm = %v, want bun", req.sel.PM)
+		}
+	})
+
 	t.Run("PHP has no package manager", func(t *testing.T) {
 		req, err := parseNew([]string{dir, "--framework", "laravel", "--pm", "npm"}, cfg)
 		if err != nil {

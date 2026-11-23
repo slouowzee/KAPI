@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,9 @@ func Plan(
 ) []Step {
 	var steps []Step
 
+	if fw.PackageManager != "" {
+		pm = packagemanager.Parse(fw.PackageManager)
+	}
 	if fw.Ecosystem == "js" && pm == packagemanager.None {
 		pm = packagemanager.NPM
 	}
@@ -205,6 +209,13 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 			Label:    "composer create-project laravel/laravel " + name,
 			StreamFn: streamCmd(parent, "composer", "create-project", "laravel/laravel", name),
 		}}
+	case "laravel-starter-kit":
+		// NOTE: the Laravel installer asks for the starter kit (React, Vue,
+		// Svelte, Livewire), auth and testing choices, so it gets the terminal.
+		return []Step{{
+			Label: "laravel new " + name,
+			Cmd:   cmdSlice(parent, []string{"laravel", "new", name}),
+		}}
 	case "symfony":
 		return []Step{{
 			Label:    "symfony new " + name + " --webapp",
@@ -275,6 +286,10 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 		return jsExecStep(parent, pm, "nuxi@latest", "init", name)
 	case "remix":
 		return jsExecStep(parent, pm, "create-remix@latest", name)
+	case "react-router":
+		return jsCreateStep(parent, pm, "react-router@latest", name)
+	case "qwik":
+		return qwikSteps(targetDir, parent, name, pm)
 	case "tanstack-start":
 		return jsExecStep(parent, pm, "create-tsrouter-app@latest", name, "--framework", "react", "--add-ons", "start")
 	case "astro":
@@ -306,6 +321,12 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 		return jsExecStreamStep(parent, pm, "@nestjs/cli@latest", "new", name, "--package-manager", pm.String())
 	case "expo":
 		return jsExecStreamStep(parent, pm, "create-expo-app@latest", name)
+	case "elysia":
+		return jsCreateStep(parent, pm, "elysia", name)
+	case "tauri":
+		return jsCreateStep(parent, pm, "tauri-app@latest", name)
+	case "electron":
+		return jsExecStep(parent, pm, "create-electron-app@latest", name, "--template=vite-typescript")
 	default:
 	}
 
@@ -355,6 +376,32 @@ func jsCreateStreamStep(dir string, pm packagemanager.PM, pkg string, extra ...s
 	argv := append(append([]string(nil), pm.CreateArgs()...), pkg)
 	argv = append(argv, extra...)
 	return []Step{{Label: strings.Join(argv, " "), StreamFn: streamCmdSlice(dir, argv)}}
+}
+
+// qwikSteps runs create-qwik without prompts (<starter> <outDir>), then does
+// what it leaves to the user: the starter's package name and the install.
+func qwikSteps(targetDir, parent, name string, pm packagemanager.PM) []Step {
+	steps := jsCreateStreamStep(parent, pm, "qwik@latest", "empty", name)
+	return append(steps,
+		Step{
+			Label: "rename the package to " + name,
+			Fn: func() error {
+				path := filepath.Join(targetDir, "package.json")
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				// NOTE: a plain replacement keeps the file's key order and
+				// formatting; a starter renamed upstream is just left as is.
+				renamed := strings.Replace(string(data), `"name": "my-qwik-empty-starter"`, `"name": `+strconv.Quote(name), 1)
+				return os.WriteFile(path, []byte(renamed), 0o644)
+			},
+		},
+		Step{
+			Label:    pm.String() + " install",
+			StreamFn: streamCmdSlice(targetDir, []string{pm.String(), "install"}),
+		},
+	)
 }
 
 func wordpressSteps(name, parent string) []Step {
@@ -832,7 +879,7 @@ jobs:
       - run: composer install --prefer-dist --no-progress
 `
 	switch fwID {
-	case "laravel":
+	case "laravel", "laravel-starter-kit":
 		return header +
 			"      - run: cp .env.example .env\n" +
 			"      - run: php artisan key:generate\n" +
@@ -904,7 +951,7 @@ test:
     - composer install --prefer-dist --no-progress
 `
 	switch fwID {
-	case "laravel":
+	case "laravel", "laravel-starter-kit":
 		return header +
 			"    - cp .env.example .env\n" +
 			"    - php artisan key:generate\n" +

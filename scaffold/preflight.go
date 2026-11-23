@@ -170,12 +170,18 @@ func checkScopes(ctx context.Context, env preflightEnv) (config.TokenScopes, err
 // requiredTools lists the executables the planned steps run.
 func requiredTools(fw registry.Framework, gitCfg gitconfig.GitConfig, pm packagemanager.PM, withPackages bool) []string {
 	tools := map[string]struct{}{}
+	if fw.PackageManager != "" {
+		pm = packagemanager.Parse(fw.PackageManager)
+	}
 	switch fw.Ecosystem {
 	case "php":
 		tools["php"] = struct{}{}
 		tools["composer"] = struct{}{}
-		if fw.ID == "symfony" {
+		switch fw.ID {
+		case "symfony":
 			tools["symfony"] = struct{}{}
+		case "laravel-starter-kit":
+			tools["laravel"] = struct{}{}
 		}
 	case "js":
 		if pm == packagemanager.None {
@@ -184,6 +190,10 @@ func requiredTools(fw registry.Framework, gitCfg gitconfig.GitConfig, pm package
 		// NOTE: npm, pnpm, Yarn and npx all run on Node; Bun ships its own runtime.
 		if pm != packagemanager.Bun {
 			tools["node"] = struct{}{}
+		}
+		if fw.ID == "tauri" {
+			// NOTE: Tauri builds its Rust core with cargo.
+			tools["cargo"] = struct{}{}
 		}
 		tools[pm.ExecArgs()[0]] = struct{}{}
 		tools[pm.CreateArgs()[0]] = struct{}{}

@@ -274,6 +274,9 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 	if err != nil {
 		return newRequest{}, err
 	}
+	if sel.Framework.PackageManager != "" {
+		sel.PM = packagemanager.Parse(sel.Framework.PackageManager)
+	}
 	if sel.Framework.Ecosystem == "js" && sel.PM == packagemanager.None {
 		sel.PM = packagemanager.Parse(cfg.PackageManager)
 		if sel.PM == packagemanager.None {

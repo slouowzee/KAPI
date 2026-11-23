@@ -407,7 +407,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.editMode = false
 				return a.goToRecap()
 			}
-			if a.selectedFramework.Ecosystem == "js" {
+			if a.selectedFramework.Ecosystem == "js" && a.selectedFramework.PackageManager == "" {
 				return a.goToPMSelect()
 			}
 			return a.goToRecap()
@@ -631,6 +631,9 @@ func (a App) goToExtras() (App, tea.Cmd) {
 
 func (a App) goToRecap() (App, tea.Cmd) {
 	a.selectedPackages = a.packages.SelectedPackages()
+	if a.selectedFramework.PackageManager != "" {
+		a.selectedPM = packagemanager.Parse(a.selectedFramework.PackageManager)
+	}
 	// NOTE: switching to a JS framework from the summary resets the package
 	// manager, which must be chosen again before scaffolding.
 	if a.selectedFramework.Ecosystem == "js" && a.selectedPM == packagemanager.None {

@@ -297,3 +297,14 @@ func TestNav_PresetWithoutPMAsksForIt(t *testing.T) {
 		t.Errorf("screen = %v, want the package manager screen", a.screen)
 	}
 }
+
+func TestNav_PinnedPackageManagerSkipsChoice(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	elysia := registry.Framework{ID: "elysia", Ecosystem: "js", PackageManager: "bun"}
+	a := App{width: 80, height: 24, selectedDir: "/tmp/my-api", selectedFramework: elysia, selectedPM: packagemanager.NPM}
+	a, _ = a.goToExtras()
+	a, _ = send(t, a, key("enter"))
+	if a.screen != ScreenRecap || a.selectedPM != packagemanager.Bun {
+		t.Errorf("screen = %v pm = %v, want the summary with Bun", a.screen, a.selectedPM)
+	}
+}
