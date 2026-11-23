@@ -1006,3 +1006,38 @@ func TestQwikSteps(t *testing.T) {
 		t.Errorf("package.json = %s", got)
 	}
 }
+
+func TestCIGithubStep_ActionVersionsAndPnpmPin(t *testing.T) {
+	tests := []struct {
+		name        string
+		packageJSON string
+		wantVersion bool
+	}{
+		{name: "no packageManager keeps version latest", packageJSON: `{"name":"app"}`, wantVersion: true},
+		{name: "packageManager decides alone", packageJSON: `{"name":"app","packageManager":"pnpm@10.12.1"}`, wantVersion: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(tt.packageJSON), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := ciGithubStep(dir, jsfw("nextjs"), packagemanager.PNPM, false).Fn(); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "ci.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := string(data)
+			for _, want := range []string{"actions/checkout@v7", "actions/setup-node@v7", "pnpm/action-setup@v6"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("ci.yml is missing %s", want)
+				}
+			}
+			if strings.Contains(got, "version: latest") != tt.wantVersion {
+				t.Errorf("version: latest present = %v, want %v:\n%s", !tt.wantVersion, tt.wantVersion, got)
+			}
+		})
+	}
+}

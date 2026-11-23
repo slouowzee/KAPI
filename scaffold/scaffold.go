@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -543,8 +544,30 @@ func ciGithubStep(targetDir string, fw registry.Framework, pm packagemanager.PM,
 	}
 	return Step{
 		Label: "write " + path,
-		Fn:    writeFileFn(targetDir, path, content),
+		Fn: func() error {
+			// NOTE: pnpm/action-setup fails when its version differs from the
+			// packageManager field of package.json, which then decides alone.
+			if pm == packagemanager.PNPM && declaresPackageManager(targetDir) {
+				content = strings.Replace(content, pnpmSetupVersion, "", 1)
+			}
+			return writeFileFn(targetDir, path, content)()
+		},
 	}
+}
+
+const pnpmSetupVersion = "\n        with:\n          version: latest"
+
+// declaresPackageManager reports whether the project's package.json pins its
+// package manager.
+func declaresPackageManager(targetDir string) bool {
+	data, err := os.ReadFile(filepath.Join(targetDir, "package.json"))
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		PackageManager string `json:"packageManager"`
+	}
+	return json.Unmarshal(data, &pkg) == nil && pkg.PackageManager != ""
 }
 
 func ciGitlabStep(targetDir string, fw registry.Framework, pm packagemanager.PM) Step {
@@ -820,22 +843,22 @@ func githubActionsCI(fw registry.Framework, pm packagemanager.PM) string {
 
 	var setupSteps string
 	if pm.String() == "bun" {
-		setupSteps = `      - uses: actions/setup-node@v4
+		setupSteps = `      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest`
 	} else if pm.String() == "pnpm" {
-		setupSteps = `      - uses: pnpm/action-setup@v3
+		setupSteps = `      - uses: pnpm/action-setup@v6
         with:
           version: latest
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'`
 	} else {
-		setupSteps = fmt.Sprintf(`      - uses: actions/setup-node@v4
+		setupSteps = fmt.Sprintf(`      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: '%s'`, pm.CacheKey())
@@ -852,7 +875,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 %s
       - run: %s
       - run: %s
@@ -872,7 +895,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
