@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/slouowzee/kapi/internal/semver"
@@ -15,20 +14,10 @@ import (
 )
 
 const fetchTimeout = 5 * time.Second
-const starsCacheTTL = 1 * time.Hour
 
 var httpClient = &http.Client{Timeout: fetchTimeout}
 
-type starsEntry struct {
-	stars     int64
-	fetchedAt time.Time
-}
-
-var (
-	starsCacheMu sync.Mutex
-	starsCache   = make(map[string]starsEntry)
-	starsGroup   singleflight.Group
-)
+var starsGroup singleflight.Group
 
 type Stats struct {
 	WeeklyDownloads int64
@@ -45,21 +34,13 @@ func Fetch(ctx context.Context, npmPackage, packagistPackage, githubRepo string,
 
 	switch {
 	case npmPackage != "":
-		dl, ver, err := fetchNpm(ctx, npmPackage)
-		if err != nil {
-			stats.Err = err
-		} else {
-			stats.WeeklyDownloads = dl
-			stats.LatestVersion = ver
-		}
+		stats.WeeklyDownloads, stats.LatestVersion, stats.Err = cachedRegistryStats(ctx, "npm:"+npmPackage, func(ctx context.Context) (int64, string, error) {
+			return fetchNpm(ctx, npmPackage)
+		})
 	case packagistPackage != "":
-		dl, ver, err := fetchPackagist(ctx, packagistPackage)
-		if err != nil {
-			stats.Err = err
-		} else {
-			stats.WeeklyDownloads = dl
-			stats.LatestVersion = ver
-		}
+		stats.WeeklyDownloads, stats.LatestVersion, stats.Err = cachedRegistryStats(ctx, "packagist:"+packagistPackage, func(ctx context.Context) (int64, string, error) {
+			return fetchPackagist(ctx, packagistPackage)
+		})
 	}
 
 	if githubRepo != "" {
@@ -74,6 +55,20 @@ func Fetch(ctx context.Context, npmPackage, packagistPackage, githubRepo string,
 	}
 
 	return stats
+}
+
+// cachedRegistryStats returns the downloads and latest version from the
+// cache, fetching and caching them on a miss. Errors are not cached.
+func cachedRegistryStats(ctx context.Context, key string, fetch func(context.Context) (int64, string, error)) (int64, string, error) {
+	if e, ok := cacheGet(key); ok {
+		return e.Downloads, e.Version, nil
+	}
+	dl, ver, err := fetch(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	cachePut(key, cacheEntry{Downloads: dl, Version: ver})
+	return dl, ver, nil
 }
 
 func fetchNpm(ctx context.Context, pkg string) (int64, string, error) {
@@ -133,12 +128,9 @@ func fetchGithubStars(ctx context.Context, repo string, token string) (int64, er
 }
 
 func FetchStars(ctx context.Context, repo string, token string) (int64, error) {
-	starsCacheMu.Lock()
-	if entry, ok := starsCache[repo]; ok && time.Since(entry.fetchedAt) < starsCacheTTL {
-		starsCacheMu.Unlock()
-		return entry.stars, nil
+	if e, ok := cacheGet("stars:" + repo); ok {
+		return e.Stars, nil
 	}
-	starsCacheMu.Unlock()
 
 	v, err, _ := starsGroup.Do(repo, func() (interface{}, error) {
 		url := fmt.Sprintf("https://api.github.com/repos/%s", repo)
@@ -170,9 +162,7 @@ func FetchStars(ctx context.Context, repo string, token string) (int64, error) {
 			return int64(0), err
 		}
 
-		starsCacheMu.Lock()
-		starsCache[repo] = starsEntry{stars: payload.Stars, fetchedAt: time.Now()}
-		starsCacheMu.Unlock()
+		cachePut("stars:"+repo, cacheEntry{Stars: payload.Stars})
 
 		return payload.Stars, nil
 	})
