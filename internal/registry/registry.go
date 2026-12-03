@@ -22,6 +22,9 @@ type Framework struct {
 	PackagistPackage string   `json:"packagist_package,omitempty"`
 	GithubRepo       string   `json:"github_repo,omitempty"`
 	Interactive      bool     `json:"interactive,omitempty"`
+	// PackageManager pins the package manager of frameworks that only run
+	// on one ("bun" for Elysia); the wizard then skips that choice.
+	PackageManager string `json:"package_manager,omitempty"`
 	// Detect lists the dependencies that identify an existing project using
 	// this framework; all must be present, "a|b" accepts either.
 	Detect []string `json:"detect,omitempty"`

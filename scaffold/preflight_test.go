@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/registry"
@@ -29,6 +30,12 @@ func fakePreflightEnv(installed []string, gitValues map[string]string, token str
 		token:     func() string { return token },
 		scopes:    func(context.Context) (config.TokenScopes, error) { return scopes, scopesErr },
 	}
+}
+
+func withGitlab(env preflightEnv, token string, scopes []string, err error) preflightEnv {
+	env.gitlabToken = func() string { return token }
+	env.gitlabScopes = func(context.Context, string) ([]string, error) { return scopes, err }
+	return env
 }
 
 func TestPreflight(t *testing.T) {
@@ -114,6 +121,39 @@ func TestPreflight(t *testing.T) {
 			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "github"},
 			env:          fakePreflightEnv(allTools, identity, "tok", config.TokenScopes{}, errors.New("offline")),
 			wantWarnings: []string{"could not verify the GitHub token scopes"},
+		},
+		{
+			name:         "gitlab remote without token",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:          withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "", nil, nil),
+			wantBlocking: []string{"GitLab token is required"},
+		},
+		{
+			name:   "gitlab token with api scope",
+			fw:     fw("laravel"),
+			gitCfg: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:    withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "glpat", []string{"api"}, nil),
+		},
+		{
+			name:         "gitlab token without api scope warns",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:          withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "glpat", []string{"read_api"}, nil),
+			wantWarnings: []string{"no api scope"},
+		},
+		{
+			name:         "unverifiable gitlab scopes warn",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			env:          withGitlab(fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil), "glpat", nil, errors.New("offline")),
+			wantWarnings: []string{"could not verify the GitLab token scopes"},
+		},
+		{
+			name:   "gitlab URL needs no gitlab token",
+			fw:     fw("laravel"),
+			gitCfg: gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemoteURL: "git@gitlab.com:me/app.git"},
+			env:    fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil),
 		},
 		{
 			name:   "existing remote needs no token",
@@ -225,6 +265,74 @@ func TestInstallPreflight(t *testing.T) {
 				got = append(got, issue.Message)
 			}
 			assertIssues(t, "blocking", got, tt.want)
+		})
+	}
+}
+
+func TestExtrasPreflight(t *testing.T) {
+	identity := map[string]string{"user.name": "Me", "user.email": "me@example.com"}
+	tests := []struct {
+		name         string
+		fw           registry.Framework
+		pm           packagemanager.PM
+		gitCfg       gitconfig.GitConfig
+		ex           extras.Extras
+		env          preflightEnv
+		wantBlocking []string
+		wantWarnings []string
+	}{
+		{
+			name: "everything available",
+			fw:   jsfw("nextjs"),
+			pm:   packagemanager.Bun,
+			ex:   extras.Extras{License: extras.LICENSE_MIT, Nvmrc: true, Security: true, Codeowners: true, ReleasePlease: true},
+			env:  fakePreflightEnv([]string{"node"}, identity, "tok", config.TokenScopes{}, nil),
+		},
+		{
+			name:         "bun project without node for .nvmrc",
+			fw:           jsfw("nextjs"),
+			pm:           packagemanager.Bun,
+			ex:           extras.Extras{Nvmrc: true},
+			env:          fakePreflightEnv(nil, identity, "", config.TokenScopes{}, nil),
+			wantBlocking: []string{"needed to write .nvmrc"},
+		},
+		{
+			name:         "missing identity and token",
+			fw:           fw("laravel"),
+			ex:           extras.Extras{License: extras.LICENSE_MIT, CodeOfConduct: true, Codeowners: true},
+			env:          fakePreflightEnv(nil, map[string]string{}, "", config.TokenScopes{}, nil),
+			wantWarnings: []string{"[fullname] placeholder", "no contact address", "no GitHub token"},
+		},
+		{
+			name:         "docker for a desktop app",
+			fw:           registry.Framework{ID: "electron", Name: "Electron", Ecosystem: "js"},
+			pm:           packagemanager.NPM,
+			ex:           extras.Extras{Docker: true},
+			env:          fakePreflightEnv(nil, identity, "", config.TokenScopes{}, nil),
+			wantWarnings: []string{"no Dockerfile for Electron"},
+		},
+		{
+			name:         "gitlab remote",
+			fw:           fw("laravel"),
+			gitCfg:       gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab"},
+			ex:           extras.Extras{Codeowners: true, Updates: extras.UPDATES_DEPENDABOT},
+			env:          withGitlab(fakePreflightEnv(nil, identity, "github-tok", config.TokenScopes{}, nil), "", nil, nil),
+			wantWarnings: []string{"no GitLab token", "GitHub only"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := extrasPreflight(tt.env, t.TempDir(), tt.fw, tt.gitCfg, tt.pm, tt.ex)
+			var blocking, warnings []string
+			for _, issue := range issues {
+				if issue.Blocking {
+					blocking = append(blocking, issue.Message)
+				} else {
+					warnings = append(warnings, issue.Message)
+				}
+			}
+			assertIssues(t, "blocking", blocking, tt.wantBlocking)
+			assertIssues(t, "warning", warnings, tt.wantWarnings)
 		})
 	}
 }

@@ -23,22 +23,28 @@ const (
 const (
 	settingsItemPM = iota
 	settingsItemToken
+	settingsItemGitlabToken
 	settingsItemCount
 )
 
-func saveTokenCmd(token string) tea.Cmd {
+func saveTokenCmd(gitlab bool, token string) tea.Cmd {
 	return func() tea.Msg {
 		err := config.Update(func(cfg *config.Config) error {
-			cfg.GithubToken = token
+			if gitlab {
+				cfg.GitlabToken = token
+			} else {
+				cfg.GithubToken = token
+			}
 			return nil
 		})
-		return settingsTokenSavedMsg{err: err, cleared: token == ""}
+		return settingsTokenSavedMsg{err: err, cleared: token == "", gitlab: gitlab}
 	}
 }
 
 type settingsTokenSavedMsg struct {
 	err     error
 	cleared bool
+	gitlab  bool
 }
 
 type settingsSavedMsg struct{ err error }
@@ -73,6 +79,11 @@ type SettingsModel struct {
 	tokenInput   string
 	tokenFromEnv bool
 
+	savedGitlabToken   string
+	gitlabTokenFromEnv bool
+	// editingGitlab is set while the token input edits the GitLab token.
+	editingGitlab bool
+
 	installedPMs []packagemanager.PM
 	pmsDetected  bool
 
@@ -93,6 +104,9 @@ func NewSettings(width, height int) SettingsModel {
 		currentPM:    packagemanager.Parse(cfg.PackageManager),
 		savedToken:   cfg.GithubToken,
 		tokenFromEnv: os.Getenv("GITHUB_TOKEN") != "",
+
+		savedGitlabToken:   cfg.GitlabToken,
+		gitlabTokenFromEnv: os.Getenv("GITLAB_TOKEN") != "",
 	}
 	// NOTE: writing to stderr would corrupt the alternate screen.
 	if err != nil {
@@ -146,16 +160,20 @@ func (m SettingsModel) Update(msg tea.Msg) (SettingsModel, tea.Cmd) {
 
 	case settingsTokenSavedMsg:
 		m.step = SettingsStepMenu
+		host := "GitHub"
+		if msg.gitlab {
+			host = "GitLab"
+		}
 		switch {
 		case msg.err != nil:
 			m.lastErr = msg.err
 			m.lastMsg = "Failed to save: " + msg.err.Error()
 		case msg.cleared:
 			m.lastErr = nil
-			m.lastMsg = "GitHub token removed."
+			m.lastMsg = host + " token removed."
 		default:
 			m.lastErr = nil
-			m.lastMsg = "GitHub token saved."
+			m.lastMsg = host + " token saved."
 		}
 
 	case tea.KeyMsg:
@@ -194,10 +212,11 @@ func (m SettingsModel) handleMenuKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 			m.lastErr = nil
 			m.pmCursor = m.pmCursorFor(m.currentPM)
 			m.step = SettingsStepPM
-		case settingsItemToken:
+		case settingsItemToken, settingsItemGitlabToken:
 			m.lastMsg = ""
 			m.lastErr = nil
 			m.tokenInput = ""
+			m.editingGitlab = m.menuCursor == settingsItemGitlabToken
 			m.step = SettingsStepToken
 		}
 	}
@@ -212,8 +231,12 @@ func (m SettingsModel) handleTokenKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 	case tea.KeyEnter:
 		token := strings.TrimSpace(m.tokenInput)
 		m.tokenInput = ""
-		m.savedToken = token
-		return m, saveTokenCmd(token)
+		if m.editingGitlab {
+			m.savedGitlabToken = token
+		} else {
+			m.savedToken = token
+		}
+		return m, saveTokenCmd(m.editingGitlab, token)
 	case tea.KeyBackspace:
 		if runes := []rune(m.tokenInput); len(runes) > 0 {
 			m.tokenInput = string(runes[:len(runes)-1])
@@ -297,14 +320,17 @@ func (m SettingsModel) viewMenu() string {
 	if !m.pmsDetected {
 		pmLabel += "  detecting…"
 	}
-	tokenLabel := "not set"
-	if m.savedToken != "" {
-		tokenLabel = cli.MaskToken(m.savedToken)
+	tokenLabel := func(tok string) string {
+		if tok == "" {
+			return "not set"
+		}
+		return cli.MaskToken(tok)
 	}
 
 	items := []struct{ name, value string }{
 		{name: "Package manager", value: pmLabel},
-		{name: "GitHub token", value: tokenLabel},
+		{name: "GitHub token", value: tokenLabel(m.savedToken)},
+		{name: "GitLab token", value: tokenLabel(m.savedGitlabToken)},
 	}
 	for i, item := range items {
 		label := fmt.Sprintf("%-18s%s", item.name, styles.DimStyle.Render(item.value+" ›"))
@@ -323,10 +349,18 @@ func (m SettingsModel) viewMenu() string {
 func (m SettingsModel) viewToken() string {
 	var sb strings.Builder
 	sb.WriteString("\n")
-	sb.WriteString(styles.TitleStyle.Render("  GitHub token") + "\n")
-	sb.WriteString(styles.DimStyle.Render("  Classic token with the repo, write:ssh_signing_key and write:gpg_key scopes.") + "\n")
+	if m.editingGitlab {
+		sb.WriteString(styles.TitleStyle.Render("  GitLab token") + "\n")
+		sb.WriteString(styles.DimStyle.Render("  gitlab.com personal access token with the api scope.") + "\n")
+	} else {
+		sb.WriteString(styles.TitleStyle.Render("  GitHub token") + "\n")
+		sb.WriteString(styles.DimStyle.Render("  Classic token with the repo, write:ssh_signing_key and write:gpg_key scopes.") + "\n")
+	}
 	sb.WriteString(styles.DimStyle.Render("  Leave empty and confirm to remove the saved token.") + "\n")
-	if m.tokenFromEnv {
+	switch {
+	case m.editingGitlab && m.gitlabTokenFromEnv:
+		sb.WriteString(styles.SubtitleStyle.Render("  ⚠ GITLAB_TOKEN is set in your environment and takes precedence.") + "\n")
+	case !m.editingGitlab && m.tokenFromEnv:
 		sb.WriteString(styles.SubtitleStyle.Render("  ⚠ GITHUB_TOKEN is set in your environment and takes precedence.") + "\n")
 	}
 	sb.WriteString("\n")
