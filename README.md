@@ -41,7 +41,7 @@ Some initializers (create-next-app, the Laravel installer, create-tauri-app…) 
 
 **Homebrew (macOS / Linux)**
 ```bash
-brew install slouowzee/kapi/kapi
+brew install --cask slouowzee/kapi/kapi
 ```
 
 **Scoop (Windows)**
