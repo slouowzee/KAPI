@@ -383,6 +383,35 @@
       "@hono/oauth-providers",
       "jose"
     ],
+    "elysia": [
+      "@elysiajs/cors", "@elysiajs/jwt", "@elysiajs/static", "@elysiajs/cron",
+      "drizzle-orm", "drizzle-kit",
+      "zod",
+      "pino",
+      "dotenv"
+    ],
+    "qwik": [
+      "zod",
+      "drizzle-orm", "drizzle-kit",
+      "date-fns", "nanoid"
+    ],
+    "react-router": [
+      "@tanstack/react-query",
+      "zod", "react-hook-form", "@hookform/resolvers",
+      "clsx", "tailwind-merge",
+      "drizzle-orm", "drizzle-kit",
+      "date-fns"
+    ],
+    "tauri": [
+      "@tauri-apps/api",
+      "@tauri-apps/plugin-fs", "@tauri-apps/plugin-dialog", "@tauri-apps/plugin-store",
+      "@tauri-apps/plugin-opener",
+      "zod", "zustand"
+    ],
+    "electron": [
+      "electron-store", "electron-updater", "electron-log",
+      "zod", "zustand"
+    ],
     "react-native": [
       "@tanstack/react-query",
       "zustand", "jotai",
@@ -663,6 +692,15 @@
       "predis/predis",
       "algolia/algoliasearch-client-php",
       "stripe/stripe-php"
+    ],
+    "laravel-starter-kit": [
+      "filament/filament",
+      "spatie/laravel-permission",
+      "spatie/laravel-medialibrary",
+      "spatie/laravel-activitylog",
+      "spatie/laravel-data",
+      "laravel/sanctum", "laravel/horizon", "laravel/telescope",
+      "barryvdh/laravel-debugbar"
     ],
     "symfony": [
       "api-platform/core",

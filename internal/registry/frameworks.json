@@ -11,6 +11,17 @@
       "github_repo": "laravel/laravel"
     },
     {
+      "id": "laravel-starter-kit",
+      "detect": ["laravel/framework", "inertiajs/inertia-laravel|livewire/flux"],
+      "name": "Laravel starter kit",
+      "ecosystem": "php",
+      "description": "Laravel with a React, Vue, Svelte or Livewire starter kit, through the Laravel installer",
+      "tags": ["full-stack", "auth", "inertia", "livewire", "starter-kit"],
+      "packagist_package": "laravel/laravel",
+      "github_repo": "laravel/laravel",
+      "interactive": true
+    },
+    {
       "id": "symfony",
       "detect": ["symfony/framework-bundle"],
       "name": "Symfony",
@@ -175,6 +186,29 @@
       "interactive": true
     },
     {
+      "id": "react-router",
+      "detect": ["@react-router/dev"],
+      "name": "React Router",
+      "ecosystem": "js",
+      "type": "framework",
+      "description": "React Router in framework mode, the successor of Remix v2",
+      "tags": ["react", "ssr", "full-stack", "routing"],
+      "npm_package": "react-router",
+      "github_repo": "remix-run/react-router",
+      "interactive": true
+    },
+    {
+      "id": "qwik",
+      "detect": ["@builder.io/qwik"],
+      "name": "Qwik",
+      "ecosystem": "js",
+      "type": "framework",
+      "description": "Resumable framework for instant-loading web apps",
+      "tags": ["ssr", "resumability", "full-stack", "qwik-city"],
+      "npm_package": "@builder.io/qwik",
+      "github_repo": "QwikDev/qwik"
+    },
+    {
       "id": "tanstack-start",
       "detect": ["@tanstack/react-start"],
       "name": "TanStack Start",
@@ -320,6 +354,18 @@
       "interactive": true
     },
     {
+      "id": "elysia",
+      "detect": ["elysia"],
+      "name": "Elysia",
+      "ecosystem": "js",
+      "description": "Ergonomic, type-safe web framework built for Bun",
+      "tags": ["bun", "api", "rest", "type-safe"],
+      "npm_package": "elysia",
+      "github_repo": "elysiajs/elysia",
+      "package_manager": "bun",
+      "interactive": true
+    },
+    {
       "id": "react-native",
       "detect": ["react-native"],
       "name": "React Native",
@@ -339,6 +385,28 @@
       "tags": ["mobile", "ios", "android", "react-native", "universal"],
       "npm_package": "expo",
       "github_repo": "expo/expo"
+    },
+    {
+      "id": "tauri",
+      "detect": ["@tauri-apps/cli"],
+      "name": "Tauri",
+      "ecosystem": "js",
+      "description": "Small, fast desktop and mobile apps with a web frontend and a Rust core",
+      "tags": ["desktop", "mobile", "rust", "native"],
+      "npm_package": "@tauri-apps/cli",
+      "github_repo": "tauri-apps/tauri",
+      "interactive": true
+    },
+    {
+      "id": "electron",
+      "detect": ["@electron-forge/cli"],
+      "name": "Electron",
+      "ecosystem": "js",
+      "description": "Desktop apps with web technologies, scaffolded by Electron Forge (Vite + TypeScript)",
+      "tags": ["desktop", "native", "vite", "typescript"],
+      "npm_package": "@electron-forge/cli",
+      "github_repo": "electron/forge",
+      "interactive": true
     }
   ]
 }

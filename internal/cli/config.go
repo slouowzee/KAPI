@@ -43,6 +43,8 @@ func HandleConfig(args []string) {
 	switch key {
 	case "github.token":
 		apply = func(cfg *config.Config) { cfg.GithubToken = value }
+	case "gitlab.token":
+		apply = func(cfg *config.Config) { cfg.GitlabToken = value }
 	case "package.manager":
 		pmValue, ok := resolvePackageManagerValue(value)
 		if !ok {
@@ -75,7 +77,9 @@ func handleConfigGet(key string) {
 
 	switch key {
 	case "github.token":
-		printConfigValue(key, githubTokenDisplay(cfg.GithubToken))
+		printConfigValue(key, tokenDisplay(cfg.GithubToken))
+	case "gitlab.token":
+		printConfigValue(key, tokenDisplay(cfg.GitlabToken))
 	case "package.manager":
 		printConfigValue(key, packageManagerDisplay(cfg.PackageManager))
 	default:
@@ -92,7 +96,8 @@ func listConfig() {
 		fmt.Fprintf(os.Stderr, "Failed to load config: %v\n", err)
 		os.Exit(1)
 	}
-	printConfigValue("github.token", githubTokenDisplay(cfg.GithubToken))
+	printConfigValue("github.token", tokenDisplay(cfg.GithubToken))
+	printConfigValue("gitlab.token", tokenDisplay(cfg.GitlabToken))
 	printConfigValue("package.manager", packageManagerDisplay(cfg.PackageManager))
 }
 
@@ -100,7 +105,7 @@ func printConfigValue(key, value string) {
 	fmt.Println(styles.MutedStyle.Render("  "+key) + "  " + value)
 }
 
-func githubTokenDisplay(tok string) string {
+func tokenDisplay(tok string) string {
 	if tok == "" {
 		return styles.DimStyle.Render("(not set)")
 	}
@@ -147,6 +152,7 @@ func printConfigHelp() {
 	fmt.Println()
 	fmt.Println(styles.MutedStyle.Render("  Available keys:"))
 	fmt.Println("    " + styles.SelectedStyle.Render("github.token") + "      Set GitHub token to avoid API rate limits")
+	fmt.Println("    " + styles.SelectedStyle.Render("gitlab.token") + "      Set GitLab token to create GitLab projects")
 	fmt.Println("    " + styles.SelectedStyle.Render("package.manager") + "   Set default JS package manager (npm|pnpm|yarn|bun)")
 	fmt.Println()
 	fmt.Println(styles.DimStyle.Render("  Tip: Use 'kapi config <key> --help' for details on a specific key."))
@@ -182,6 +188,16 @@ func printKeyHelp(key string) {
 		fmt.Println()
 		fmt.Println(styles.MutedStyle.Render("  Usage:"))
 		fmt.Println("    kapi config github.token " + styles.DimStyle.Render("\"ghp_your_token_here\""))
+	case "gitlab.token":
+		fmt.Println("  Sets your GitLab personal access token, used to create gitlab.com projects.")
+		fmt.Println("  GITLAB_TOKEN takes precedence when it is set.")
+		fmt.Println()
+		fmt.Println(styles.MutedStyle.Render("  How to get a token:"))
+		fmt.Println("    1. Go to " + styles.LinkStyle.Render("https://gitlab.com/-/user_settings/personal_access_tokens"))
+		fmt.Println("    2. Add a token with the " + styles.SelectedStyle.Render("api") + " scope and copy it")
+		fmt.Println()
+		fmt.Println(styles.MutedStyle.Render("  Usage:"))
+		fmt.Println("    kapi config gitlab.token " + styles.DimStyle.Render("\"glpat-your_token_here\""))
 	case "package.manager":
 		fmt.Println("  Sets the default JS package manager used when scaffolding new projects.")
 		fmt.Println("  You can still override it per-project during the wizard.")

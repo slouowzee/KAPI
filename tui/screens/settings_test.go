@@ -76,3 +76,33 @@ func TestSettings_SaveGithubToken(t *testing.T) {
 		})
 	}
 }
+
+func TestSettings_SaveGitlabToken(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GITLAB_TOKEN", "")
+	if err := config.Save(config.Config{GithubToken: "keep-github"}); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewSettings(80, 24)
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.IsInputMode() || !strings.Contains(m.View(), "GitLab token") {
+		t.Fatal("enter on the GitLab item should open the GitLab token input")
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("glpat-xyz")})
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(cmd())
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GitlabToken != "glpat-xyz" || cfg.GithubToken != "keep-github" {
+		t.Errorf("config = %+v, want only the GitLab token changed", cfg)
+	}
+	if m.lastMsg != "GitLab token saved." {
+		t.Errorf("lastMsg = %q", m.lastMsg)
+	}
+}

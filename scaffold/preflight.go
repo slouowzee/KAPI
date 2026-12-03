@@ -6,12 +6,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
+	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/registry"
 )
@@ -28,6 +31,9 @@ type preflightEnv struct {
 	gitConfig func(dir, key string) string
 	token     func() string
 	scopes    func(ctx context.Context) (config.TokenScopes, error)
+
+	gitlabToken  func() string
+	gitlabScopes func(ctx context.Context, token string) ([]string, error)
 }
 
 var defaultPreflightEnv = preflightEnv{
@@ -35,6 +41,9 @@ var defaultPreflightEnv = preflightEnv{
 	gitConfig: gitConfigValue,
 	token:     config.GithubToken,
 	scopes:    config.FetchTokenScopes,
+
+	gitlabToken:  config.GitlabToken,
+	gitlabScopes: gitlab.FetchScopes,
 }
 
 func gitConfigValue(dir, key string) string {
@@ -100,6 +109,23 @@ func preflight(ctx context.Context, env preflightEnv, targetDir string, fw regis
 			blocking("the GitHub token is missing the repo scope needed to create repositories")
 		}
 	}
+	if hasRepo && gitCfg.CreatesGitlabRepo() {
+		if tok := env.gitlabToken(); tok == "" {
+			blocking("a GitLab token is required to create the project: kapi config gitlab.token <token>")
+		} else {
+			ctx, cancel := context.WithTimeout(ctx, scopeCheckTimeout)
+			scopes, err := env.gitlabScopes(ctx, tok)
+			cancel()
+			switch {
+			case err != nil:
+				warning("could not verify the GitLab token scopes: %v", err)
+			case !slices.Contains(scopes, "api"):
+				// NOTE: a warning, not a block: the GitLab docs do not name
+				// the scope project creation needs, api is the known one.
+				warning("the GitLab token has no api scope: creating the project will likely fail")
+			}
+		}
+	}
 
 	return issues
 }
@@ -144,12 +170,18 @@ func checkScopes(ctx context.Context, env preflightEnv) (config.TokenScopes, err
 // requiredTools lists the executables the planned steps run.
 func requiredTools(fw registry.Framework, gitCfg gitconfig.GitConfig, pm packagemanager.PM, withPackages bool) []string {
 	tools := map[string]struct{}{}
+	if fw.PackageManager != "" {
+		pm = packagemanager.Parse(fw.PackageManager)
+	}
 	switch fw.Ecosystem {
 	case "php":
 		tools["php"] = struct{}{}
 		tools["composer"] = struct{}{}
-		if fw.ID == "symfony" {
+		switch fw.ID {
+		case "symfony":
 			tools["symfony"] = struct{}{}
+		case "laravel-starter-kit":
+			tools["laravel"] = struct{}{}
 		}
 	case "js":
 		if pm == packagemanager.None {
@@ -158,6 +190,10 @@ func requiredTools(fw registry.Framework, gitCfg gitconfig.GitConfig, pm package
 		// NOTE: npm, pnpm, Yarn and npx all run on Node; Bun ships its own runtime.
 		if pm != packagemanager.Bun {
 			tools["node"] = struct{}{}
+		}
+		if fw.ID == "tauri" {
+			// NOTE: Tauri builds its Rust core with cargo.
+			tools["cargo"] = struct{}{}
 		}
 		tools[pm.ExecArgs()[0]] = struct{}{}
 		tools[pm.CreateArgs()[0]] = struct{}{}
@@ -200,4 +236,45 @@ func HasBlocking(issues []Issue) bool {
 		}
 	}
 	return false
+}
+
+// ExtrasPreflight checks what the extra files need. Nothing here blocks but
+// a missing node for .nvmrc: the files are still written, with placeholders.
+func ExtrasPreflight(targetDir string, fw registry.Framework, gitCfg gitconfig.GitConfig, pm packagemanager.PM, ex extras.Extras) []Issue {
+	return extrasPreflight(defaultPreflightEnv, targetDir, fw, gitCfg, pm, ex)
+}
+
+func extrasPreflight(env preflightEnv, targetDir string, fw registry.Framework, gitCfg gitconfig.GitConfig, pm packagemanager.PM, ex extras.Extras) []Issue {
+	var issues []Issue
+	warning := func(msg string) { issues = append(issues, Issue{Message: msg}) }
+	dir := existingDir(targetDir)
+
+	// NOTE: npm, pnpm and Yarn already require node; only Bun does not.
+	if ex.Nvmrc && fw.Ecosystem == "js" && pm == packagemanager.Bun {
+		if _, err := env.lookPath("node"); err != nil {
+			issues = append(issues, Issue{Blocking: true, Message: "node is not installed or not in PATH: needed to write .nvmrc"})
+		}
+	}
+	if ex.License == extras.LICENSE_MIT && env.gitConfig(dir, "user.name") == "" {
+		warning("git user.name is not set: the MIT license keeps its [fullname] placeholder")
+	}
+	if (ex.Security || ex.CodeOfConduct) && env.gitConfig(dir, "user.email") == "" {
+		warning("git user.email is not set: SECURITY.md and CODE_OF_CONDUCT.md get no contact address")
+	}
+	if ex.Docker && !DockerSupported(fw.ID) {
+		warning("no Dockerfile for " + fw.Name + ": it does not run as a server container")
+	}
+	gitlabHost := gitCfg.RemoteHost == "gitlab"
+	if ex.Codeowners {
+		switch {
+		case gitlabHost && env.gitlabToken() == "":
+			warning("no GitLab token to read your username: CODEOWNERS gets a placeholder")
+		case !gitlabHost && env.token() == "":
+			warning("no GitHub token to read your login: CODEOWNERS gets a placeholder")
+		}
+	}
+	if gitlabHost && (ex.ReleasePlease || ex.Updates == extras.UPDATES_DEPENDABOT) {
+		warning("release-please and Dependabot run on GitHub only: they do nothing on a GitLab remote")
+	}
+	return issues
 }

@@ -19,10 +19,23 @@ Are you wondering what KAPI is? Well, if I tried to enumerate every single featu
 
 ## Features
 
-- **Available Environments**: Out-of-the-box support for **JavaScript/TypeScript** and **PHP**, automatically handling their specific package managers (`npm`, `bun`, `composer`, etc.).
+- **Available Environments**: Out-of-the-box support for **JavaScript/TypeScript** and **PHP**, automatically handling their specific package managers (`npm`, `pnpm`, `yarn`, `bun`, `composer`). See the [supported frameworks](#supported-frameworks).
 - **Package Browser**: Real-time dependency search (npm, packagist) directly from your terminal, complete with GitHub stars and popularity metrics.
-- **Git & CI Workflows**: Automated `git init`, smart `.gitignore` generation, remote repository creation, and tailored CI/CD workflows (GitHub Actions / GitLab CI).
+- **Git & CI Workflows**: Automated `git init`, smart `.gitignore` generation, GitHub or GitLab repository creation, and tailored CI/CD workflows (GitHub Actions / GitLab CI).
+- **Extra Files**: License, Dependabot or Renovate, security policy, code of conduct, CODEOWNERS, release-please, Dockerfile and devcontainer, all written before the first commit.
+- **Presets & Scripting**: Save your choices as a preset and replay them from the TUI, or scaffold without it with `kapi new` (with a `--dry-run` preview).
+- **Setup Check**: `kapi doctor` tells you what is missing (tools, git identity, tokens) before you start.
 - **Persistent Configuration**: Save your defaults and tokens via the CLI for faster scaffolding next time.
+
+## Supported frameworks
+
+| Ecosystem | Frameworks |
+|---|---|
+| **PHP** | Laravel, Laravel starter kits (React, Vue, Svelte, Livewire), Symfony, API Platform, Slim, CodeIgniter, Yii, WordPress (Bedrock), Drupal, CakePHP, Laminas, Phalcon, FuelPHP, Leaf PHP, vanilla PHP |
+| **JavaScript / TypeScript** | Next.js, Nuxt, Remix, React Router, TanStack Start, Astro, Gatsby, SvelteKit, Analog, Qwik, React / Vue / Svelte / vanilla with Vite, Express, Fastify, NestJS, Hono, Elysia |
+| **Mobile & desktop** | React Native, Expo, Tauri, Electron |
+
+Some initializers (create-next-app, the Laravel installer, create-tauri-app…) ask their own questions in the terminal. The Laravel starter kits need the [Laravel installer](https://laravel.com/docs/installation), Tauri needs Rust (`cargo`), and Elysia always uses Bun.
 
 ## Installation
 
@@ -57,11 +70,23 @@ Run `kapi` in your terminal and follow the prompts:
 kapi
 ```
 
+| Command | Does |
+|---|---|
+| `kapi` | Launch the interactive TUI |
+| `kapi new <dir>` | Scaffold without the wizard, from flags and/or a preset |
+| `kapi preset [rm <name>]` | List or remove saved presets |
+| `kapi doctor` | Check the tools and setup KAPI relies on |
+| `kapi config [key] [value]` | Read or set a configuration value |
+| `kapi freeze` / `kapi unfreeze` | Pin or unpin a package version |
+| `kapi shell-init [shell]` | Print the shell integration (auto `cd`) |
+| `kapi version` / `kapi help` | Show the version / the help |
+
 ### Keybindings
 - `Up` / `Down` or `k` / `j`: Move up and down lists
 - `Left` / `Right` or `h` / `l`: Toggle options on the same line
 - `Space`: Select or unselect a package
 - `Enter`: Confirm and move to the next step
+- `p`: Preview the steps that will run (summary screen)
 - `Esc`: Go back a step
 - `q`: Quit
 
@@ -73,6 +98,9 @@ You can use KAPI commands to save your preferences for future runs:
 # Add a GitHub token to access git automated features on KAPI
 kapi config github.token "ghp_your_token_here"
 
+# Add a GitLab token (api scope) to create gitlab.com projects
+kapi config gitlab.token "glpat-your_token_here"
+
 # Set a default JS package manager
 kapi config package.manager "bun"
 
@@ -80,7 +108,33 @@ kapi config package.manager "bun"
 kapi config github.token
 ```
 
-The GitHub token and the default package manager can also be changed from the **Settings** screen. A `GITHUB_TOKEN` environment variable takes precedence over the saved token.
+The tokens and the default package manager can also be changed from the **Settings** screen. The `GITHUB_TOKEN` and `GITLAB_TOKEN` environment variables take precedence over the saved tokens.
+
+### Extra files
+
+After the git step, the wizard offers optional files, all written before the first commit: a `LICENSE` (MIT, Apache-2.0 or GPL-3.0, text from the GitHub licenses API), Dependabot or Renovate, `README.md` and `.gitattributes` (both only if the framework did not create one), `.nvmrc`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CODEOWNERS`, a release-please workflow, Docker files (`Dockerfile`, `compose.yaml`, `.dockerignore`; web frameworks only, not React Native, Expo, Tauri or Electron) and a `.devcontainer`. Names and emails come from your git identity, the `CODEOWNERS` login from your GitHub or GitLab token.
+
+### Presets and scripted projects
+
+On the summary screen, **Save as preset** stores your choices (framework, packages, package manager, git, CI, extra files) under a name. Replay it from **Start from a preset** on the home screen, or without the wizard:
+
+```bash
+# From a preset, without confirmation
+kapi new my-api --preset api -y
+
+# Print the steps that would run, run nothing
+kapi new my-api --preset api --dry-run
+
+# From flags only; flags also override a preset
+kapi new my-app --framework nextjs --pm pnpm --pkg zod,clsx --git --remote github-private --ci github \
+  --license mit --updates dependabot --extras readme,nvmrc,security
+
+# List / remove presets
+kapi preset
+kapi preset rm api
+```
+
+In the wizard, press `p` on the summary screen for the same list of steps. Run `kapi new --help` for every flag. Frameworks whose initializer asks questions (create-next-app, create-vite…) still ask them in the terminal. On failure, created files are kept.
 
 ### Freezing package versions
 
@@ -111,6 +165,14 @@ kapi shell-init fish | source
 ```
 
 For Nushell and PowerShell, run `kapi shell-init --help`.
+
+### Checking your setup
+
+`kapi doctor` checks everything KAPI relies on before you start the wizard: the tools in your `PATH` (git, node, package managers, php, composer, symfony, laravel, cargo) with their versions, your git identity, the config file, the GitHub and GitLab tokens and their scopes, and the shell integration. It exits with status 1 when a check fails.
+
+```bash
+kapi doctor
+```
 
 
 ---

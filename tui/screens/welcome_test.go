@@ -72,7 +72,7 @@ func TestBuildMenuItems(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			items := buildMenuItems(tt.eco, tt.hasGit, tt.updateAvailable, "v1.2.3")
+			items := buildMenuItems(tt.eco, tt.hasGit, tt.updateAvailable, "v1.2.3", false)
 			if len(items) != len(tt.wantActions) {
 				t.Fatalf("got %d items, want %d (%+v)", len(items), len(tt.wantActions), items)
 			}
@@ -87,7 +87,7 @@ func TestBuildMenuItems(t *testing.T) {
 
 func TestCurrentAction(t *testing.T) {
 	m := readyWelcome()
-	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "")
+	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "", false)
 
 	m.cursor = 0
 	if got := m.currentAction(); got != MENU_NEW_PROJECT {
@@ -192,7 +192,7 @@ func TestWelcomeUpdate_KeyBeforeReady_SkipsAnimationOnly(t *testing.T) {
 	for _, key := range tests {
 		t.Run(key, func(t *testing.T) {
 			m := NewWelcome(80, 24)
-			m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "")
+			m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "", false)
 			startCursor := m.cursor
 
 			m, cmd := m.Update(wcKey(key))
@@ -215,7 +215,7 @@ func TestWelcomeUpdate_KeyBeforeReady_SkipsAnimationOnly(t *testing.T) {
 
 func TestWelcomeUpdate_CursorMovement(t *testing.T) {
 	m := readyWelcome()
-	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_BOTH, true, true, "v2.0.0")
+	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_BOTH, true, true, "v2.0.0", false)
 	m.cursor = 0
 
 	m, _ = m.Update(wcKey("up"))
@@ -247,7 +247,7 @@ func TestWelcomeUpdate_CursorMovement(t *testing.T) {
 
 func TestWelcomeUpdate_Enter(t *testing.T) {
 	m := readyWelcome()
-	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "")
+	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "", false)
 	m.cursor = 0
 
 	m, _ = m.Update(wcKey("enter"))
@@ -261,7 +261,7 @@ func TestWelcomeUpdate_Enter(t *testing.T) {
 
 func TestWelcomeUpdate_UpdateShortcut(t *testing.T) {
 	m := readyWelcome()
-	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_BOTH, true, true, "v3.0.0")
+	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_BOTH, true, true, "v3.0.0", false)
 	m.cursor = 0
 
 	m, _ = m.Update(wcKey("u"))
@@ -276,7 +276,7 @@ func TestWelcomeUpdate_UpdateShortcut(t *testing.T) {
 
 func TestWelcomeUpdate_UpdateShortcut_NoUpdateAvailable(t *testing.T) {
 	m := readyWelcome()
-	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "")
+	m.menuItems = buildMenuItems(ecosystem.ECOSYSTEM_NONE, false, false, "", false)
 	m.cursor = 0
 
 	m, _ = m.Update(wcKey("u"))

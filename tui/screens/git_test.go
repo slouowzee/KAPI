@@ -6,44 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestInferRemoteHost_GitHub(t *testing.T) {
-	cases := []string{
-		"https://github.com/user/repo.git",
-		"git@github.com:user/repo.git",
-		"HTTPS://GITHUB.COM/user/repo",
-	}
-	for _, url := range cases {
-		if got := inferRemoteHost(url); got != "github" {
-			t.Errorf("inferRemoteHost(%q) = %q, want github", url, got)
-		}
-	}
-}
-
-func TestInferRemoteHost_GitLab(t *testing.T) {
-	cases := []string{
-		"https://gitlab.com/user/repo.git",
-		"git@gitlab.com:user/repo.git",
-	}
-	for _, url := range cases {
-		if got := inferRemoteHost(url); got != "gitlab" {
-			t.Errorf("inferRemoteHost(%q) = %q, want gitlab", url, got)
-		}
-	}
-}
-
-func TestInferRemoteHost_Custom(t *testing.T) {
-	cases := []string{
-		"https://bitbucket.org/user/repo.git",
-		"git@mygit.internal:user/repo.git",
-		"",
-	}
-	for _, url := range cases {
-		if got := inferRemoteHost(url); got != "custom" {
-			t.Errorf("inferRemoteHost(%q) = %q, want custom", url, got)
-		}
-	}
-}
-
 func TestClamp(t *testing.T) {
 	tests := []struct {
 		v, min, max, want int
@@ -72,7 +34,7 @@ func newDetectedGitModel() GitModel {
 
 func TestGitModelConfig_GithubPrivate_RepoName(t *testing.T) {
 	m := newDetectedGitModel()
-	m.remoteOpt = gitRemoteGithubPrivate
+	m.remoteOpt = gitRemoteGithub
 	m.repoNameInput = "  my-repo  "
 
 	cfg := m.Config()
@@ -81,7 +43,7 @@ func TestGitModelConfig_GithubPrivate_RepoName(t *testing.T) {
 		t.Errorf("RemoteHost = %q, want github", cfg.RemoteHost)
 	}
 	if !cfg.RemotePrivate {
-		t.Error("RemotePrivate should be true for gitRemoteGithubPrivate")
+		t.Error("RemotePrivate should be true by default")
 	}
 	if cfg.RepoName != "my-repo" {
 		t.Errorf("RepoName = %q, want my-repo (trimmed)", cfg.RepoName)
@@ -90,7 +52,8 @@ func TestGitModelConfig_GithubPrivate_RepoName(t *testing.T) {
 
 func TestGitModelConfig_GithubPublic_RepoName(t *testing.T) {
 	m := newDetectedGitModel()
-	m.remoteOpt = gitRemoteGithubPublic
+	m.remoteOpt = gitRemoteGithub
+	m.visibilityOpt = gitVisibilityPublic
 	m.repoNameInput = "public-repo"
 
 	cfg := m.Config()
@@ -99,7 +62,7 @@ func TestGitModelConfig_GithubPublic_RepoName(t *testing.T) {
 		t.Errorf("RemoteHost = %q, want github", cfg.RemoteHost)
 	}
 	if cfg.RemotePrivate {
-		t.Error("RemotePrivate should be false for gitRemoteGithubPublic")
+		t.Error("RemotePrivate should be false for a public repository")
 	}
 	if cfg.RepoName != "public-repo" {
 		t.Errorf("RepoName = %q, want public-repo", cfg.RepoName)
@@ -214,7 +177,7 @@ func TestMoveCursor_SkipsURLWhenNotExisting(t *testing.T) {
 func TestMoveCursor_LandsOnRepoNameWhenGithub(t *testing.T) {
 	m := newDetectedGitModel()
 	m.cursor = gitFieldRemote
-	m.remoteOpt = gitRemoteGithubPrivate
+	m.remoteOpt = gitRemoteGithub
 
 	m.moveCursor(1)
 
@@ -325,7 +288,7 @@ func TestHandleRepoNameInput_EnterConfirms(t *testing.T) {
 	m := newDetectedGitModel()
 	m.repoNameEditing = true
 	m.cursor = gitFieldRepoName
-	m.remoteOpt = gitRemoteGithubPrivate
+	m.remoteOpt = gitRemoteGithub
 
 	m, _ = m.handleRepoNameInput(gitKeyMsg("enter"))
 
@@ -386,7 +349,7 @@ func TestGitModelConfig_DetectedRemote_IsExisting(t *testing.T) {
 func TestGitModel_NoRepo_DisablesRemote(t *testing.T) {
 	m := newDetectedGitModel()
 	m.initOpt = gitInitNo
-	m.remoteOpt = gitRemoteGithubPublic
+	m.remoteOpt = gitRemoteGithub
 	m.repoNameInput = "repo"
 
 	if cfg := m.Config(); cfg.RemoteHost != "" || cfg.RepoName != "" {
@@ -428,8 +391,9 @@ func TestGitModel_Protocol(t *testing.T) {
 		protocol  int
 		wantHTTPS bool
 	}{
-		{name: "github ssh", remoteOpt: gitRemoteGithubPrivate, protocol: gitProtocolSSH, wantHTTPS: false},
-		{name: "github https", remoteOpt: gitRemoteGithubPublic, protocol: gitProtocolHTTPS, wantHTTPS: true},
+		{name: "github ssh", remoteOpt: gitRemoteGithub, protocol: gitProtocolSSH, wantHTTPS: false},
+		{name: "github https", remoteOpt: gitRemoteGithub, protocol: gitProtocolHTTPS, wantHTTPS: true},
+		{name: "gitlab https", remoteOpt: gitRemoteGitlab, protocol: gitProtocolHTTPS, wantHTTPS: true},
 		{name: "existing url ignores protocol", remoteOpt: gitRemoteExisting, protocol: gitProtocolHTTPS, wantHTTPS: false},
 	}
 	for _, tt := range tests {
@@ -454,10 +418,10 @@ func TestGitModel_Protocol(t *testing.T) {
 	}
 }
 
-func TestMoveCursor_ProtocolOnlyForGithub(t *testing.T) {
+func TestMoveCursor_ProtocolOnlyForCreatedRepos(t *testing.T) {
 	m := newDetectedGitModel()
-	m.cursor = gitFieldRepoName
-	m.remoteOpt = gitRemoteGithubPublic
+	m.cursor = gitFieldVisibility
+	m.remoteOpt = gitRemoteGithub
 	m.moveCursor(1)
 	if m.cursor != gitFieldProtocol {
 		t.Errorf("cursor = %d, want gitFieldProtocol for a GitHub remote", m.cursor)
@@ -468,5 +432,50 @@ func TestMoveCursor_ProtocolOnlyForGithub(t *testing.T) {
 	m.moveCursor(1)
 	if m.cursor != gitFieldURL {
 		t.Errorf("cursor = %d, want gitFieldURL for an existing URL", m.cursor)
+	}
+}
+
+func TestGitModelConfig_Gitlab(t *testing.T) {
+	tests := []struct {
+		name        string
+		visibility  int
+		wantPrivate bool
+	}{
+		{name: "private by default", visibility: gitVisibilityPrivate, wantPrivate: true},
+		{name: "public", visibility: gitVisibilityPublic, wantPrivate: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newDetectedGitModel()
+			m.remoteOpt = gitRemoteGitlab
+			m.visibilityOpt = tt.visibility
+			m.repoNameInput = "app"
+
+			cfg := m.Config()
+			if !cfg.CreatesGitlabRepo() || cfg.RemotePrivate != tt.wantPrivate || cfg.RepoName != "app" {
+				t.Fatalf("cfg = %+v", cfg)
+			}
+			reopened := Git(80, 24, "/home/user/myproject", cfg)
+			if reopened.remoteOpt != gitRemoteGitlab || reopened.visibilityOpt != tt.visibility || reopened.repoNameInput != "app" {
+				t.Errorf("reopened remote=%d visibility=%d name=%q", reopened.remoteOpt, reopened.visibilityOpt, reopened.repoNameInput)
+			}
+		})
+	}
+}
+
+func TestMoveCursor_VisibilityOnlyForCreatedRepos(t *testing.T) {
+	m := newDetectedGitModel()
+	m.cursor = gitFieldRepoName
+	m.remoteOpt = gitRemoteGitlab
+	m.moveCursor(1)
+	if m.cursor != gitFieldVisibility {
+		t.Errorf("cursor = %d, want gitFieldVisibility (%d)", m.cursor, gitFieldVisibility)
+	}
+
+	m.cursor = gitFieldRemote
+	m.remoteOpt = gitRemoteExisting
+	m.moveCursor(1)
+	if m.cursor != gitFieldURL {
+		t.Errorf("cursor = %d, want gitFieldURL (%d) for an existing URL", m.cursor, gitFieldURL)
 	}
 }

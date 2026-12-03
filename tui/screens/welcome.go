@@ -10,7 +10,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/slouowzee/kapi/internal/cli"
+	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/ecosystem"
+	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/updater"
 	"github.com/slouowzee/kapi/tui/styles"
 )
@@ -22,6 +24,7 @@ const (
 )
 const (
 	MENU_NEW_PROJECT = iota
+	MENU_PRESET
 	MENU_GIT_CONFIG
 	MENU_BROWSE_PACKAGES
 	MENU_UPDATE
@@ -35,7 +38,7 @@ type gitDetectWelcomeMsg struct{ hasGit bool }
 
 func detectGitWelcomeCmd(dir string) tea.Cmd {
 	return func() tea.Msg {
-		hasGit, _ := detectGitInfo(dir)
+		hasGit, _ := gitconfig.Detect(dir)
 		return gitDetectWelcomeMsg{hasGit: hasGit}
 	}
 }
@@ -57,9 +60,10 @@ type WelcomeModel struct {
 
 	enterPressed bool
 
-	workDir   string
-	ecosystem ecosystem.Ecosystem
-	hasGit    bool
+	workDir    string
+	ecosystem  ecosystem.Ecosystem
+	hasGit     bool
+	hasPresets bool
 }
 
 type menuItem struct {
@@ -67,9 +71,12 @@ type menuItem struct {
 	action int
 }
 
-func buildMenuItems(eco ecosystem.Ecosystem, hasGit bool, updateAvailable bool, latestVersion string) []menuItem {
+func buildMenuItems(eco ecosystem.Ecosystem, hasGit bool, updateAvailable bool, latestVersion string, hasPresets bool) []menuItem {
 	items := []menuItem{
 		{label: "Start a new project", action: MENU_NEW_PROJECT},
+	}
+	if hasPresets {
+		items = append(items, menuItem{label: "Start from a preset", action: MENU_PRESET})
 	}
 	if hasGit {
 		items = append(items, menuItem{label: "Git configuration", action: MENU_GIT_CONFIG})
@@ -90,13 +97,16 @@ func NewWelcome(width, height int) WelcomeModel {
 		dir = "."
 	}
 	eco := ecosystem.Detect(dir)
+	cfg, _ := config.Load()
+	hasPresets := len(cfg.Presets) > 0
 	return WelcomeModel{
-		width:     width,
-		height:    height,
-		cursor:    0,
-		workDir:   dir,
-		ecosystem: eco,
-		menuItems: buildMenuItems(eco, false, false, ""),
+		width:      width,
+		height:     height,
+		cursor:     0,
+		workDir:    dir,
+		ecosystem:  eco,
+		hasPresets: hasPresets,
+		menuItems:  buildMenuItems(eco, false, false, "", hasPresets),
 	}
 }
 
@@ -174,11 +184,11 @@ func (m WelcomeModel) Update(msg tea.Msg) (WelcomeModel, tea.Cmd) {
 	case updateCheckMsg:
 		m.updateInfo = updater.UpdateInfo(msg)
 		m.updateReady = true
-		m.menuItems = buildMenuItems(m.ecosystem, m.hasGit, m.updateInfo.Available, m.updateInfo.LatestVersion)
+		m.menuItems = buildMenuItems(m.ecosystem, m.hasGit, m.updateInfo.Available, m.updateInfo.LatestVersion, m.hasPresets)
 
 	case gitDetectWelcomeMsg:
 		m.hasGit = msg.hasGit
-		m.menuItems = buildMenuItems(m.ecosystem, m.hasGit, m.updateInfo.Available, m.updateInfo.LatestVersion)
+		m.menuItems = buildMenuItems(m.ecosystem, m.hasGit, m.updateInfo.Available, m.updateInfo.LatestVersion, m.hasPresets)
 
 	case uiRevealMsg:
 		if !m.uiReady {
@@ -310,6 +320,10 @@ func (m WelcomeModel) View() string {
 
 func (m WelcomeModel) IsNewProjectSelected() bool {
 	return m.enterPressed && m.currentAction() == MENU_NEW_PROJECT
+}
+
+func (m WelcomeModel) IsPresetSelected() bool {
+	return m.enterPressed && m.currentAction() == MENU_PRESET
 }
 
 func (m WelcomeModel) IsGitConfigSelected() bool {

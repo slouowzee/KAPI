@@ -6,15 +6,14 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/packagemanager"
+	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
 	"github.com/slouowzee/kapi/scaffold"
 )
 
-func gitValue(cfg GitConfig) string {
-	m := RecapModel{gitCfg: cfg}
-	return m.gitValue()
-}
+func gitValue(cfg GitConfig) string { return cfg.Summary() }
 
 func TestGitValue_None(t *testing.T) {
 	cfg := GitConfig{}
@@ -227,6 +226,7 @@ func TestRecap_CursorReachesAbandon(t *testing.T) {
 		t.Run(eco, func(t *testing.T) {
 			m := NewRecap(80, 24, RecapSummary{Framework: registry.Framework{ID: "x", Ecosystem: eco}})
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
 			if RecapSection(m.cursor) != RECAP_SECTION_ABANDON {
 				t.Errorf("cursor = %d, want RECAP_SECTION_ABANDON", m.cursor)
 			}
@@ -241,7 +241,81 @@ func TestRecap_CursorReachesAbandon(t *testing.T) {
 func TestRecap_PHPSkipsPackageManagerRow(t *testing.T) {
 	m := NewRecap(80, 24, RecapSummary{Framework: registry.Framework{ID: "laravel", Ecosystem: "php"}})
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	if RecapSection(m.cursor) != RECAP_SECTION_GIT {
-		t.Errorf("cursor = %d, want RECAP_SECTION_GIT (package manager row skipped)", m.cursor)
+	if RecapSection(m.cursor) != RECAP_SECTION_EXTRAS {
+		t.Errorf("cursor = %d, want RECAP_SECTION_EXTRAS (package manager row skipped)", m.cursor)
+	}
+}
+
+func TestRecap_SavePreset(t *testing.T) {
+	var savedName string
+	var saved config.Preset
+	orig := savePreset
+	savePreset = func(name string, p config.Preset) error { savedName, saved = name, p; return nil }
+	t.Cleanup(func() { savePreset = orig })
+
+	fw := registry.Framework{ID: "nextjs", Ecosystem: "js"}
+	m := NewRecap(80, 24, RecapSummary{Framework: fw, PM: packagemanager.PNPM, Pkgs: []packages.Package{{Name: "zod"}}})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.IsInputMode() || m.presetName != "nextjs" {
+		t.Fatalf("naming = %v, name = %q; want input mode prefilled with the framework ID", m.IsInputMode(), m.presetName)
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" x")})
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || !m.IsInputMode() || !m.presetErr {
+		t.Fatal("an invalid name must keep the input open with an error")
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || m.IsInputMode() {
+		t.Fatal("a valid name must close the input and save")
+	}
+	m, _ = m.Update(cmd())
+	if savedName != "nextjs" || saved.Framework != "nextjs" || saved.PackageManager != "pnpm" || len(saved.Packages) != 1 {
+		t.Errorf("saved %q = %+v", savedName, saved)
+	}
+	if m.presetErr || !strings.Contains(m.presetStatus, "--preset nextjs") {
+		t.Errorf("status = %q (err %v)", m.presetStatus, m.presetErr)
+	}
+}
+
+func TestRecap_SavePresetEscCancels(t *testing.T) {
+	m := NewRecap(80, 24, RecapSummary{Framework: registry.Framework{ID: "x", Ecosystem: "php"}})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.IsInputMode() || m.IsBack() {
+		t.Error("esc while naming must only close the input")
+	}
+}
+
+func TestRecap_PreviewSteps(t *testing.T) {
+	fw := registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php"}
+	m := NewRecap(80, 24, RecapSummary{Dir: "/tmp/x/app", Framework: fw, GitCfg: GitConfig{InitLocal: true, InitialCommit: true}})
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	view := m.View()
+	for _, want := range []string{"Steps that will run", "composer create-project laravel/laravel app", "git init", "[p] preview"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("preview view is missing %q", want)
+		}
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	if strings.Contains(m.View(), "Steps that will run") {
+		t.Error("p again must hide the preview")
+	}
+}
+
+func TestRecap_PreviewKeyTypesInPresetName(t *testing.T) {
+	m := NewRecap(80, 24, RecapSummary{Framework: registry.Framework{ID: "x", Ecosystem: "php"}})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	if m.presetName != "xp" || m.steps != nil {
+		t.Errorf("name = %q, preview shown = %v; p must be typed while naming", m.presetName, m.steps != nil)
 	}
 }

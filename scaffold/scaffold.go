@@ -2,17 +2,21 @@ package scaffold
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/github"
+	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
@@ -33,9 +37,13 @@ func Plan(
 	selectedPkgs []packages.Package,
 	gitCfg gitconfig.GitConfig,
 	pm packagemanager.PM,
+	ex extras.Extras,
 ) []Step {
 	var steps []Step
 
+	if fw.PackageManager != "" {
+		pm = packagemanager.Parse(fw.PackageManager)
+	}
 	if fw.Ecosystem == "js" && pm == packagemanager.None {
 		pm = packagemanager.NPM
 	}
@@ -68,10 +76,11 @@ func Plan(
 	if gitCfg.Collab {
 		steps = append(steps, collabFileSteps(targetDir)...)
 	}
+	steps = append(steps, extraSteps(targetDir, fw, pm, gitCfg, ex)...)
 
 	switch gitCfg.CI {
 	case "github":
-		steps = append(steps, ciGithubStep(targetDir, fw, pm))
+		steps = append(steps, ciGithubStep(targetDir, fw, pm, ex.Nvmrc))
 	case "gitlab":
 		steps = append(steps, ciGitlabStep(targetDir, fw, pm))
 	}
@@ -110,7 +119,7 @@ func remoteSteps(targetDir string, gitCfg gitconfig.GitConfig) []Step {
 	// push, so the remote is only registered.
 	hasCommit := gitCfg.InitialCommit || gitCfg.HasExistingGit
 	switch {
-	case gitCfg.CreatesGithubRepo():
+	case gitCfg.CreatesRepo():
 		name := gitCfg.RepoName
 		if name == "" {
 			name = filepath.Base(targetDir)
@@ -122,26 +131,30 @@ func remoteSteps(targetDir string, gitCfg gitconfig.GitConfig) []Step {
 		if private {
 			visibility = "private"
 		}
+		host := "GitHub"
+		if gitCfg.CreatesGitlabRepo() {
+			host = "GitLab"
+		}
 
 		steps := []Step{
 			{
-				Label: "create " + visibility + " GitHub repo: " + name,
+				Label: "create " + visibility + " " + host + " repo: " + name,
 				Fn: func() error {
 					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 					defer cancel()
-					repo, err := github.CreateRepo(ctx, config.GithubToken(), name, private)
+					sshURL, httpsURL, err := createRemoteRepo(ctx, gitCfg, name, private)
 					if err != nil {
 						return err
 					}
-					*remoteURL = repo.SSHURL
+					*remoteURL = sshURL
 					if gitCfg.RemoteHTTPS {
-						*remoteURL = repo.CloneURL
+						*remoteURL = httpsURL
 					}
 					return nil
 				},
 			},
 			{
-				Label: "git remote add origin <github url>",
+				Label: "git remote add origin <" + strings.ToLower(host) + " url>",
 				Fn: func() error {
 					return gitSilentCmd(targetDir, "remote", "add", "origin", *remoteURL).Run()
 				},
@@ -169,6 +182,17 @@ func remoteSteps(targetDir string, gitCfg gitconfig.GitConfig) []Step {
 	}
 }
 
+// createRemoteRepo creates the repository on the configured host and returns
+// its SSH and HTTPS clone URLs.
+func createRemoteRepo(ctx context.Context, gitCfg gitconfig.GitConfig, name string, private bool) (sshURL, httpsURL string, err error) {
+	if gitCfg.CreatesGitlabRepo() {
+		repo, err := gitlab.CreateRepo(ctx, config.GitlabToken(), name, private)
+		return repo.SSHURL, repo.HTTPURL, err
+	}
+	repo, err := github.CreateRepo(ctx, config.GithubToken(), name, private)
+	return repo.SSHURL, repo.CloneURL, err
+}
+
 func pushStep(targetDir string) Step {
 	return Step{
 		Label:    "git push -u origin HEAD",
@@ -185,6 +209,13 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 		return []Step{{
 			Label:    "composer create-project laravel/laravel " + name,
 			StreamFn: streamCmd(parent, "composer", "create-project", "laravel/laravel", name),
+		}}
+	case "laravel-starter-kit":
+		// NOTE: the Laravel installer asks for the starter kit (React, Vue,
+		// Svelte, Livewire), auth and testing choices, so it gets the terminal.
+		return []Step{{
+			Label: "laravel new " + name,
+			Cmd:   cmdSlice(parent, []string{"laravel", "new", name}),
 		}}
 	case "symfony":
 		return []Step{{
@@ -256,6 +287,10 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 		return jsExecStep(parent, pm, "nuxi@latest", "init", name)
 	case "remix":
 		return jsExecStep(parent, pm, "create-remix@latest", name)
+	case "react-router":
+		return jsCreateStep(parent, pm, "react-router@latest", name)
+	case "qwik":
+		return qwikSteps(targetDir, parent, name, pm)
 	case "tanstack-start":
 		return jsExecStep(parent, pm, "create-tsrouter-app@latest", name, "--framework", "react", "--add-ons", "start")
 	case "astro":
@@ -287,6 +322,12 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 		return jsExecStreamStep(parent, pm, "@nestjs/cli@latest", "new", name, "--package-manager", pm.String())
 	case "expo":
 		return jsExecStreamStep(parent, pm, "create-expo-app@latest", name)
+	case "elysia":
+		return jsCreateStep(parent, pm, "elysia", name)
+	case "tauri":
+		return jsCreateStep(parent, pm, "tauri-app@latest", name)
+	case "electron":
+		return jsExecStep(parent, pm, "create-electron-app@latest", name, "--template=vite-typescript")
 	default:
 	}
 
@@ -336,6 +377,32 @@ func jsCreateStreamStep(dir string, pm packagemanager.PM, pkg string, extra ...s
 	argv := append(append([]string(nil), pm.CreateArgs()...), pkg)
 	argv = append(argv, extra...)
 	return []Step{{Label: strings.Join(argv, " "), StreamFn: streamCmdSlice(dir, argv)}}
+}
+
+// qwikSteps runs create-qwik without prompts (<starter> <outDir>), then does
+// what it leaves to the user: the starter's package name and the install.
+func qwikSteps(targetDir, parent, name string, pm packagemanager.PM) []Step {
+	steps := jsCreateStreamStep(parent, pm, "qwik@latest", "empty", name)
+	return append(steps,
+		Step{
+			Label: "rename the package to " + name,
+			Fn: func() error {
+				path := filepath.Join(targetDir, "package.json")
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				// NOTE: a plain replacement keeps the file's key order and
+				// formatting; a starter renamed upstream is just left as is.
+				renamed := strings.Replace(string(data), `"name": "my-qwik-empty-starter"`, `"name": `+strconv.Quote(name), 1)
+				return os.WriteFile(path, []byte(renamed), 0o644)
+			},
+		},
+		Step{
+			Label:    pm.String() + " install",
+			StreamFn: streamCmdSlice(targetDir, []string{pm.String(), "install"}),
+		},
+	)
 }
 
 func wordpressSteps(name, parent string) []Step {
@@ -467,12 +534,40 @@ func collabFileSteps(targetDir string) []Step {
 	}
 }
 
-func ciGithubStep(targetDir string, fw registry.Framework, pm packagemanager.PM) Step {
+// ciGithubStep writes the workflow; with an .nvmrc, setup-node reads the
+// Node version from it instead of the pinned one.
+func ciGithubStep(targetDir string, fw registry.Framework, pm packagemanager.PM, nvmrc bool) Step {
 	path := filepath.Join(".github", "workflows", "ci.yml")
+	content := githubActionsCI(fw, pm)
+	if nvmrc && fw.Ecosystem == "js" {
+		content = strings.ReplaceAll(content, "node-version: '24'", "node-version-file: .nvmrc")
+	}
 	return Step{
 		Label: "write " + path,
-		Fn:    writeFileFn(targetDir, path, githubActionsCI(fw, pm)),
+		Fn: func() error {
+			// NOTE: pnpm/action-setup fails when its version differs from the
+			// packageManager field of package.json, which then decides alone.
+			if pm == packagemanager.PNPM && declaresPackageManager(targetDir) {
+				content = strings.Replace(content, pnpmSetupVersion, "", 1)
+			}
+			return writeFileFn(targetDir, path, content)()
+		},
 	}
+}
+
+const pnpmSetupVersion = "\n        with:\n          version: latest"
+
+// declaresPackageManager reports whether the project's package.json pins its
+// package manager.
+func declaresPackageManager(targetDir string) bool {
+	data, err := os.ReadFile(filepath.Join(targetDir, "package.json"))
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		PackageManager string `json:"packageManager"`
+	}
+	return json.Unmarshal(data, &pkg) == nil && pkg.PackageManager != ""
 }
 
 func ciGitlabStep(targetDir string, fw registry.Framework, pm packagemanager.PM) Step {
@@ -748,22 +843,22 @@ func githubActionsCI(fw registry.Framework, pm packagemanager.PM) string {
 
 	var setupSteps string
 	if pm.String() == "bun" {
-		setupSteps = `      - uses: actions/setup-node@v4
+		setupSteps = `      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest`
 	} else if pm.String() == "pnpm" {
-		setupSteps = `      - uses: pnpm/action-setup@v3
+		setupSteps = `      - uses: pnpm/action-setup@v6
         with:
           version: latest
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'`
 	} else {
-		setupSteps = fmt.Sprintf(`      - uses: actions/setup-node@v4
+		setupSteps = fmt.Sprintf(`      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: '%s'`, pm.CacheKey())
@@ -780,7 +875,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 %s
       - run: %s
       - run: %s
@@ -800,14 +895,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
       - run: composer install --prefer-dist --no-progress
 `
 	switch fwID {
-	case "laravel":
+	case "laravel", "laravel-starter-kit":
 		return header +
 			"      - run: cp .env.example .env\n" +
 			"      - run: php artisan key:generate\n" +
@@ -879,7 +974,7 @@ test:
     - composer install --prefer-dist --no-progress
 `
 	switch fwID {
-	case "laravel":
+	case "laravel", "laravel-starter-kit":
 		return header +
 			"    - cp .env.example .env\n" +
 			"    - php artisan key:generate\n" +

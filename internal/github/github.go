@@ -152,3 +152,52 @@ func apiMessage(data []byte, fallback string) string {
 	}
 	return fallback
 }
+
+// Login returns the login of the token's user.
+func Login(ctx context.Context, token string) (string, error) {
+	if token == "" {
+		return "", ErrNoToken
+	}
+	resp, data, err := do(ctx, &http.Client{Timeout: clientTimeout}, token, http.MethodGet, apiURL+"/user", nil)
+	if err != nil {
+		return "", err
+	}
+	var user struct {
+		Login string `json:"login"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(data, &user) != nil || user.Login == "" {
+		return "", fmt.Errorf("GitHub API error (HTTP %d): %s", resp.StatusCode, apiMessage(data, "no login"))
+	}
+	return user.Login, nil
+}
+
+// License returns the full text of a license from the GitHub licenses API
+// ("mit", "apache-2.0", "gpl-3.0"…). It works without a token, which only
+// raises the rate limit.
+func License(ctx context.Context, token, key string) (string, error) {
+	client := &http.Client{Timeout: clientTimeout}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/licenses/"+key, nil)
+	if err != nil {
+		return "", fmt.Errorf("build GitHub API request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetch the %s license: %w", key, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("read the %s license: %w", key, err)
+	}
+	var license struct {
+		Body string `json:"body"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(data, &license) != nil || license.Body == "" {
+		return "", fmt.Errorf("fetch the %s license: HTTP %d", key, resp.StatusCode)
+	}
+	return license.Body, nil
+}

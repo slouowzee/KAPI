@@ -13,17 +13,38 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/slouowzee/kapi/internal/extras"
 )
 
 func GithubToken() string {
+	tok, _ := GithubTokenSource()
+	return tok
+}
+
+// GithubTokenSource returns the token GithubToken resolves and where it comes
+// from: "GITHUB_TOKEN", "config" or "gh". Both are empty when there is none.
+func GithubTokenSource() (token, source string) {
 	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		return tok
+		return tok, "GITHUB_TOKEN"
 	}
 	if cfg, err := Load(); err == nil && cfg.GithubToken != "" {
-		return cfg.GithubToken
+		return cfg.GithubToken, "config"
 	}
 	if tok := ghTokenLookup(); tok != "" {
+		return tok, "gh"
+	}
+	return "", ""
+}
+
+// GitlabToken returns the GITLAB_TOKEN environment variable, else the token
+// saved in the config.
+func GitlabToken() string {
+	if tok := os.Getenv("GITLAB_TOKEN"); tok != "" {
 		return tok
+	}
+	if cfg, err := Load(); err == nil {
+		return cfg.GitlabToken
 	}
 	return ""
 }
@@ -107,9 +128,39 @@ func CheckGitHubScopeError(resp *http.Response) error {
 
 type Config struct {
 	GithubToken           string                            `json:"github_token,omitempty"`
+	GitlabToken           string                            `json:"gitlab_token,omitempty"`
 	PackageManager        string                            `json:"package_manager,omitempty"`
 	Favorites             map[string][]FavoritePackage      `json:"favorites,omitempty"`
 	FreezeVersionPackages map[string][]FreezeVersionPackage `json:"freeze_version_packages,omitempty"`
+	Presets               map[string]Preset                 `json:"presets,omitempty"`
+}
+
+// Preset is a saved set of wizard choices, replayed on any directory. What is
+// specific to one project (directory, repository name, remote URL) is left out.
+type Preset struct {
+	Framework      string          `json:"framework"`
+	Packages       []PresetPackage `json:"packages,omitempty"`
+	PackageManager string          `json:"package_manager,omitempty"`
+	Git            PresetGit       `json:"git"`
+	Extras         extras.Extras   `json:"extras"`
+}
+
+type PresetPackage struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+}
+
+type PresetGit struct {
+	Init          bool `json:"init,omitempty"`
+	Gitignore     bool `json:"gitignore,omitempty"`
+	InitialCommit bool `json:"initial_commit,omitempty"`
+	// Remote is "", "github-private", "github-public", "gitlab-private" or
+	// "gitlab-public".
+	Remote string `json:"remote,omitempty"`
+	HTTPS  bool   `json:"https,omitempty"`
+	Collab bool   `json:"collab,omitempty"`
+	// CI is "", "github" or "gitlab".
+	CI string `json:"ci,omitempty"`
 }
 
 type FavoritePackage struct {

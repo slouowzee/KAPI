@@ -11,10 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slouowzee/kapi/internal/extras"
 	"github.com/slouowzee/kapi/internal/gitconfig"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/internal/testutil"
+	"net/http"
+	"net/http/httptest"
 )
 
 func TestRemoteSteps_GithubPrivate_UsesRepoName(t *testing.T) {
@@ -448,7 +452,7 @@ func TestPlan_GitSteps(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			steps := Plan("/tmp/x/app", fw("laravel"), nil, tt.cfg, packagemanager.None)
+			steps := Plan("/tmp/x/app", fw("laravel"), nil, tt.cfg, packagemanager.None, extras.Extras{})
 			if got := hasLabel(steps, "git init"); got != tt.wantInit {
 				t.Errorf("git init present = %v, want %v (%v)", got, tt.wantInit, stepLabels(steps))
 			}
@@ -486,7 +490,7 @@ func TestPlan_CollabAndCIAreCommittedBeforePush(t *testing.T) {
 		RemoteHost:    "custom",
 		RemoteURL:     "git@host:me/app.git",
 	}
-	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None)
+	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None, extras.Extras{})
 
 	commit := indexOfLabel(steps, "git add -A")
 	order := []struct {
@@ -516,7 +520,7 @@ func TestPlan_CollabAndCIAreCommittedBeforePush(t *testing.T) {
 
 func TestPlan_CollabWithoutRemote_NoDevPush(t *testing.T) {
 	cfg := gitconfig.GitConfig{InitLocal: true, InitialCommit: true, Collab: true}
-	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None)
+	steps := Plan("/tmp/x/app", fw("laravel"), nil, cfg, packagemanager.None, extras.Extras{})
 
 	if indexOfLabel(steps, "git push") != -1 {
 		t.Errorf("no push expected without remote, got %v", stepLabels(steps))
@@ -628,6 +632,9 @@ func TestFrameworkSteps_JSInitializers(t *testing.T) {
 		{id: "astro", pm: packagemanager.Bun, wantLabel: "bun create astro@latest app", wantInteractive: true},
 		{id: "hono", pm: packagemanager.NPM, wantLabel: "npm create hono@latest app", wantInteractive: true},
 		{id: "hono", pm: packagemanager.PNPM, wantLabel: "pnpm create hono@latest app", wantInteractive: true},
+		{id: "react-router", pm: packagemanager.NPM, wantLabel: "npm create react-router@latest app", wantInteractive: true},
+		{id: "tauri", pm: packagemanager.Bun, wantLabel: "bun create tauri-app@latest app", wantInteractive: true},
+		{id: "electron", pm: packagemanager.NPM, wantLabel: "npx create-electron-app@latest app --template=vite-typescript", wantInteractive: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id+"/"+tt.pm.String(), func(t *testing.T) {
@@ -666,7 +673,7 @@ func TestFrameworkSteps_ViteTemplateFlags(t *testing.T) {
 }
 
 func TestPlan_JSWithoutPackageManager_DefaultsToNpm(t *testing.T) {
-	steps := Plan("/tmp/x/app", jsfw("nestjs"), nil, gitconfig.GitConfig{}, packagemanager.None)
+	steps := Plan("/tmp/x/app", jsfw("nestjs"), nil, gitconfig.GitConfig{}, packagemanager.None, extras.Extras{})
 	if want := "npx @nestjs/cli@latest new app --package-manager npm"; steps[0].Label != want {
 		t.Errorf("label = %q, want %q", steps[0].Label, want)
 	}
@@ -900,5 +907,137 @@ func TestFrameworkSteps_ApiPlatform_UsesSymfonySkeletonAndPack(t *testing.T) {
 	}
 	if !slices.Equal(stepLabels(steps), want) {
 		t.Errorf("steps = %v, want %v", stepLabels(steps), want)
+	}
+}
+
+func TestRemoteSteps_Gitlab(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GITLAB_TOKEN", "glpat-test")
+	var gotPath, gotToken string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotToken = r.URL.Path, r.Header.Get("PRIVATE-TOKEN")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ssh_url_to_repo":"git@gitlab.com:me/repo.git","http_url_to_repo":"https://gitlab.com/me/repo.git"}`))
+	}))
+	defer ts.Close()
+	orig := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	http.DefaultTransport = testutil.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		req2 := req.Clone(req.Context())
+		req2.URL.Scheme, req2.URL.Host = "http", ts.Listener.Addr().String()
+		return orig.RoundTrip(req2)
+	})
+
+	cfg := gitconfig.GitConfig{InitLocal: true, RemoteHost: "gitlab", RemotePrivate: true, RepoName: "repo", InitialCommit: true}
+	steps := remoteSteps("/tmp/proj", cfg)
+	if len(steps) != 3 || steps[0].Label != "create private GitLab repo: repo" || steps[1].Label != "git remote add origin <gitlab url>" {
+		t.Fatalf("steps = %v", stepLabels(steps))
+	}
+	if err := steps[0].Fn(); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v4/projects" || gotToken != "glpat-test" {
+		t.Errorf("GitLab API called at %q with token %q", gotPath, gotToken)
+	}
+}
+
+func TestFrameworkSteps_EveryRegistryFrameworkIsHandled(t *testing.T) {
+	frameworks, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range frameworks {
+		if f.ID == "vanilla-php" {
+			continue // NOTE: creating the directory is its first real step.
+		}
+		steps := frameworkSteps("/tmp/x/app", f, packagemanager.NPM)
+		if len(steps) == 0 || strings.HasPrefix(steps[0].Label, "mkdir") {
+			t.Errorf("framework %q falls back to an empty directory: add it to frameworkSteps", f.ID)
+		}
+	}
+}
+
+func TestPlan_ElysiaAlwaysUsesBun(t *testing.T) {
+	elysia := registry.Framework{ID: "elysia", Ecosystem: "js", PackageManager: "bun"}
+	steps := Plan("/tmp/x/app", elysia, []packages.Package{{Name: "zod"}}, gitconfig.GitConfig{}, packagemanager.NPM, extras.Extras{})
+	labels := stepLabels(steps)
+	if len(labels) != 2 || labels[0] != "bun create elysia app" || !strings.HasPrefix(labels[1], "bun add") {
+		t.Errorf("labels = %v, want the Bun initializer and install", labels)
+	}
+	tools := requiredTools(elysia, gitconfig.GitConfig{}, packagemanager.NPM, true)
+	if strings.Join(tools, ",") != "bun,bunx" {
+		t.Errorf("tools = %v, want Bun only", tools)
+	}
+}
+
+func TestFrameworkSteps_NewToolRequirements(t *testing.T) {
+	kit := registry.Framework{ID: "laravel-starter-kit", Ecosystem: "php"}
+	steps := frameworkSteps("/tmp/x/app", kit, packagemanager.None)
+	if len(steps) != 1 || steps[0].Label != "laravel new app" || steps[0].Cmd == nil {
+		t.Errorf("steps = %v, want the interactive Laravel installer", stepLabels(steps))
+	}
+	if tools := strings.Join(requiredTools(kit, gitconfig.GitConfig{}, packagemanager.None, false), ","); tools != "composer,laravel,php" {
+		t.Errorf("starter kit tools = %s", tools)
+	}
+	if tools := strings.Join(requiredTools(jsfw("tauri"), gitconfig.GitConfig{}, packagemanager.NPM, false), ","); !strings.Contains(tools, "cargo") {
+		t.Errorf("tauri tools = %s, want cargo", tools)
+	}
+}
+
+func TestQwikSteps(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "my-site")
+	steps := frameworkSteps(dir, jsfw("qwik"), packagemanager.PNPM)
+	want := []string{"pnpm create qwik@latest empty my-site", "rename the package to my-site", "pnpm install"}
+	if strings.Join(stepLabels(steps), "|") != strings.Join(want, "|") {
+		t.Fatalf("labels = %v, want %v", stepLabels(steps), want)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pkg := "{\n  \"name\": \"my-qwik-empty-starter\",\n  \"private\": true\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := steps[1].Fn(); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "package.json"))
+	if string(got) != "{\n  \"name\": \"my-site\",\n  \"private\": true\n}\n" {
+		t.Errorf("package.json = %s", got)
+	}
+}
+
+func TestCIGithubStep_ActionVersionsAndPnpmPin(t *testing.T) {
+	tests := []struct {
+		name        string
+		packageJSON string
+		wantVersion bool
+	}{
+		{name: "no packageManager keeps version latest", packageJSON: `{"name":"app"}`, wantVersion: true},
+		{name: "packageManager decides alone", packageJSON: `{"name":"app","packageManager":"pnpm@10.12.1"}`, wantVersion: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(tt.packageJSON), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := ciGithubStep(dir, jsfw("nextjs"), packagemanager.PNPM, false).Fn(); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "ci.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := string(data)
+			for _, want := range []string{"actions/checkout@v7", "actions/setup-node@v7", "pnpm/action-setup@v6"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("ci.yml is missing %s", want)
+				}
+			}
+			if strings.Contains(got, "version: latest") != tt.wantVersion {
+				t.Errorf("version: latest present = %v, want %v:\n%s", !tt.wantVersion, tt.wantVersion, got)
+			}
+		})
 	}
 }

@@ -1,12 +1,15 @@
 package tui
 
 import (
+	"path/filepath"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/ecosystem"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/packages"
+	"github.com/slouowzee/kapi/internal/preset"
 	"github.com/slouowzee/kapi/internal/registry"
 	"github.com/slouowzee/kapi/tui/screens"
 )
@@ -68,7 +71,7 @@ func editSection(t *testing.T, a App, ups int) App {
 func TestNav_EditFolderAndGoBackToSummary(t *testing.T) {
 	a := recapApp(t)
 
-	a = editSection(t, a, 4) // confirm -> git -> packages -> framework -> folder
+	a = editSection(t, a, 5) // confirm -> extras -> git -> packages -> framework -> folder
 	if a.screen != ScreenFolder || !a.editMode {
 		t.Fatalf("screen=%v editMode=%v, want folder in edit mode", a.screen, a.editMode)
 	}
@@ -95,7 +98,7 @@ func TestNav_EditFramework(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := recapApp(t)
-			a = editSection(t, a, 3)
+			a = editSection(t, a, 4)
 			if a.screen != ScreenEcosystem {
 				t.Fatalf("screen = %v, want ScreenEcosystem", a.screen)
 			}
@@ -117,7 +120,7 @@ func TestNav_EditFramework(t *testing.T) {
 
 func TestNav_CancelPackageEditRestoresCart(t *testing.T) {
 	a := recapApp(t)
-	a = editSection(t, a, 2)
+	a = editSection(t, a, 3)
 	if a.screen != ScreenPackages {
 		t.Fatalf("screen = %v, want ScreenPackages", a.screen)
 	}
@@ -132,7 +135,7 @@ func TestNav_CancelPackageEditRestoresCart(t *testing.T) {
 func TestNav_AbandonResetsSelections(t *testing.T) {
 	a := recapApp(t)
 
-	a, _ = send(t, a, key("down"), key("enter"))
+	a, _ = send(t, a, key("down"), key("down"), key("enter"))
 	if !a.recap.IsAbandonPending() {
 		t.Fatal("abandon should ask for confirmation")
 	}
@@ -148,7 +151,7 @@ func TestNav_AbandonResetsSelections(t *testing.T) {
 	}
 }
 
-func TestNav_GitDoneRoutesByEcosystem(t *testing.T) {
+func TestNav_ExtrasDoneRoutesByEcosystem(t *testing.T) {
 	tests := []struct {
 		name       string
 		fw         registry.Framework
@@ -164,23 +167,43 @@ func TestNav_GitDoneRoutesByEcosystem(t *testing.T) {
 			a.git = screens.Git(80, 24, a.selectedDir, screens.GitConfig{InitLocal: true, CI: "none"})
 
 			a, _ = send(t, a, key("enter"))
+			if a.screen != ScreenExtras {
+				t.Fatalf("screen = %v, want the extra files after git", a.screen)
+			}
+			a, _ = send(t, a, key("right"), key("enter")) // MIT license
 
-			if a.screen != tt.wantScreen {
-				t.Errorf("screen = %v, want %v", a.screen, tt.wantScreen)
+			if a.screen != tt.wantScreen || a.selectedExtras.License != "mit" {
+				t.Errorf("screen = %v license = %q, want %v with MIT", a.screen, a.selectedExtras.License, tt.wantScreen)
 			}
 		})
 	}
 }
 
-func TestNav_PMSelectBackReturnsToGit(t *testing.T) {
+func TestNav_PMSelectBackReturnsToExtras(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	a := App{width: 80, height: 24, selectedFramework: registry.Framework{ID: "nextjs", Ecosystem: "js"}, defaultPM: packagemanager.Bun}
 	a, _ = a.goToPMSelect()
 
 	a, _ = send(t, a, key("esc"))
 
+	if a.screen != ScreenExtras {
+		t.Errorf("screen = %v, want ScreenExtras", a.screen)
+	}
+	a, _ = send(t, a, key("esc"))
 	if a.screen != ScreenGit {
-		t.Errorf("screen = %v, want ScreenGit", a.screen)
+		t.Errorf("screen = %v, want ScreenGit after the extra files", a.screen)
+	}
+}
+
+func TestNav_EditExtrasFromSummary(t *testing.T) {
+	a := recapApp(t)
+	a = editSection(t, a, 1)
+	if a.screen != ScreenExtras || !a.editMode {
+		t.Fatalf("screen=%v editMode=%v, want the extra files in edit mode", a.screen, a.editMode)
+	}
+	a, _ = send(t, a, key("down"), key("right"), key("enter")) // Dependabot
+	if a.screen != ScreenRecap || a.selectedExtras.Updates != "dependabot" {
+		t.Errorf("screen=%v updates=%q, want the summary with Dependabot", a.screen, a.selectedExtras.Updates)
 	}
 }
 
@@ -195,6 +218,11 @@ func TestNav_QuitKey(t *testing.T) {
 		}, wantQuit: true},
 		{name: "folder path input keeps typing", app: func(t *testing.T) App {
 			return App{screen: ScreenFolder, folder: screens.Folder(80, 24, "/tmp")}
+		}, wantQuit: false},
+		{name: "summary preset name input keeps typing", app: func(t *testing.T) App {
+			a := recapApp(t)
+			a, _ = send(t, a, key("down"), key("enter"))
+			return a
 		}, wantQuit: false},
 		{name: "settings token input keeps typing", app: func(t *testing.T) App {
 			t.Setenv("HOME", t.TempDir())
@@ -214,5 +242,69 @@ func TestNav_QuitKey(t *testing.T) {
 				t.Errorf("quit = %v, want %v", quit, tt.wantQuit)
 			}
 		})
+	}
+}
+
+func TestNav_PresetFlow(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	err := preset.Save("api", config.Preset{
+		Framework:      "express",
+		PackageManager: "pnpm",
+		Packages:       []config.PresetPackage{{Name: "zod", Version: "3.23.0"}},
+		Git:            config.PresetGit{Init: true, InitialCommit: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := App{width: 80, height: 24, screen: ScreenPresetSelect, presets: screens.NewPresetSelect(80, 24)}
+	a, _ = send(t, a, key("enter"))
+	if a.screen != ScreenFolder || a.pendingPreset != "api" {
+		t.Fatalf("screen=%v pending=%q, want folder with the preset pending", a.screen, a.pendingPreset)
+	}
+
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenPresetSelect || a.pendingPreset != "" {
+		t.Fatalf("screen=%v pending=%q, want back on the presets", a.screen, a.pendingPreset)
+	}
+
+	a, _ = send(t, a, key("enter"))
+	dir := filepath.Join(t.TempDir(), "app")
+	a.folder = screens.Folder(80, 24, dir)
+	a, _ = send(t, a, key("enter"))
+	if a.screen != ScreenRecap {
+		t.Fatalf("screen = %v, want the summary", a.screen)
+	}
+	if a.selectedFramework.ID != "express" || a.selectedEcosystem != ecosystem.ECOSYSTEM_JS || a.selectedPM != packagemanager.PNPM {
+		t.Errorf("framework=%q eco=%v pm=%v", a.selectedFramework.ID, a.selectedEcosystem, a.selectedPM)
+	}
+	if len(a.selectedPackages) != 1 || a.selectedPackages[0].PinnedVersion != "3.23.0" {
+		t.Errorf("packages = %+v", a.selectedPackages)
+	}
+	if !a.selectedGit.InitLocal || !a.selectedGit.InitialCommit || a.pendingPreset != "" {
+		t.Errorf("git = %+v pending = %q", a.selectedGit, a.pendingPreset)
+	}
+}
+
+func TestNav_PresetWithoutPMAsksForIt(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := preset.Save("bare", config.Preset{Framework: "express"}); err != nil {
+		t.Fatal(err)
+	}
+	a := App{width: 80, height: 24, selectedDir: filepath.Join(t.TempDir(), "app")}
+	a, _ = a.applyPreset("bare")
+	if a.screen != ScreenPMSelect {
+		t.Errorf("screen = %v, want the package manager screen", a.screen)
+	}
+}
+
+func TestNav_PinnedPackageManagerSkipsChoice(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	elysia := registry.Framework{ID: "elysia", Ecosystem: "js", PackageManager: "bun"}
+	a := App{width: 80, height: 24, selectedDir: "/tmp/my-api", selectedFramework: elysia, selectedPM: packagemanager.NPM}
+	a, _ = a.goToExtras()
+	a, _ = send(t, a, key("enter"))
+	if a.screen != ScreenRecap || a.selectedPM != packagemanager.Bun {
+		t.Errorf("screen = %v pm = %v, want the summary with Bun", a.screen, a.selectedPM)
 	}
 }
