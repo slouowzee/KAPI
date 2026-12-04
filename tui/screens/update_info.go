@@ -55,7 +55,7 @@ func (m UpdateInfoModel) View() string {
 	sb.WriteString(styles.DimStyle.Render("  to your installation method:") + "\n\n")
 
 	sb.WriteString(styles.SelectedStyle.Render("  Homebrew (macOS / Linux):") + "\n")
-	sb.WriteString("    brew upgrade kapi\n\n")
+	sb.WriteString("    brew upgrade --cask kapi\n\n")
 
 	sb.WriteString(styles.SelectedStyle.Render("  Scoop (Windows):") + "\n")
 	sb.WriteString("    scoop update kapi\n\n")
