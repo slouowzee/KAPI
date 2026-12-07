@@ -271,7 +271,7 @@
     {
       "id": "react-vite",
       "detect": ["react", "vite"],
-      "name": "React",
+      "name": "React (TS)",
       "ecosystem": "js",
       "type": "library",
       "description": "React SPA — no meta-framework, just Vite + React + TypeScript",
@@ -280,9 +280,20 @@
       "github_repo": "facebook/react"
     },
     {
+      "id": "react-vite-js",
+      "detect": ["react", "vite"],
+      "name": "React (JS)",
+      "ecosystem": "js",
+      "type": "library",
+      "description": "React SPA — no meta-framework, just Vite + React + JavaScript",
+      "tags": ["react", "spa", "vite", "frontend"],
+      "npm_package": "react",
+      "github_repo": "facebook/react"
+    },
+    {
       "id": "vue-vite",
       "detect": ["vue", "vite"],
-      "name": "Vue",
+      "name": "Vue (TS)",
       "ecosystem": "js",
       "type": "library",
       "description": "Vue SPA — no meta-framework, just Vite + Vue + TypeScript",
@@ -291,9 +302,20 @@
       "github_repo": "vuejs/core"
     },
     {
+      "id": "vue-vite-js",
+      "detect": ["vue", "vite"],
+      "name": "Vue (JS)",
+      "ecosystem": "js",
+      "type": "library",
+      "description": "Vue SPA — no meta-framework, just Vite + Vue + JavaScript",
+      "tags": ["vue", "spa", "vite", "frontend"],
+      "npm_package": "vue",
+      "github_repo": "vuejs/core"
+    },
+    {
       "id": "svelte-vite",
       "detect": ["svelte", "vite"],
-      "name": "Svelte",
+      "name": "Svelte (TS)",
       "ecosystem": "js",
       "type": "library",
       "description": "Svelte SPA — no meta-framework, just Vite + Svelte + TypeScript",
@@ -302,13 +324,35 @@
       "github_repo": "sveltejs/svelte"
     },
     {
+      "id": "svelte-vite-js",
+      "detect": ["svelte", "vite"],
+      "name": "Svelte (JS)",
+      "ecosystem": "js",
+      "type": "library",
+      "description": "Svelte SPA — no meta-framework, just Vite + Svelte + JavaScript",
+      "tags": ["svelte", "spa", "vite", "frontend"],
+      "npm_package": "svelte",
+      "github_repo": "sveltejs/svelte"
+    },
+    {
       "id": "vanilla-vite",
       "detect": ["vite"],
-      "name": "Vanilla",
+      "name": "Vanilla (TS)",
       "ecosystem": "js",
       "type": "library",
       "description": "Plain TypeScript project with Vite — no framework, no UI library",
       "tags": ["vanilla", "spa", "vite", "typescript"],
+      "npm_package": "vite",
+      "github_repo": "vitejs/vite"
+    },
+    {
+      "id": "vanilla-vite-js",
+      "detect": ["vite"],
+      "name": "Vanilla (JS)",
+      "ecosystem": "js",
+      "type": "library",
+      "description": "Plain JavaScript project with Vite — no framework, no UI library",
+      "tags": ["vanilla", "spa", "vite", "javascript"],
       "npm_package": "vite",
       "github_repo": "vitejs/vite"
     },
