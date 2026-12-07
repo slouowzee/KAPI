@@ -71,8 +71,8 @@ func preflight(ctx context.Context, env preflightEnv, targetDir string, fw regis
 		issues = append(issues, Issue{Message: fmt.Sprintf(format, args...)})
 	}
 
-	if msg := ProjectNameError(fw, targetDir); msg != "" {
-		blocking("%s", msg)
+	if staging := jsStagingDir(fw, targetDir); staging != "" && stagingConflict(staging, targetDir) {
+		blocking("%s already exists: the project is created there before being moved to %s", staging, filepath.Base(targetDir))
 	}
 
 	for _, tool := range requiredTools(fw, gitCfg, pm, withPackages) {
