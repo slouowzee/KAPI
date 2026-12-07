@@ -283,7 +283,7 @@
       "tailwindcss", "@tailwindcss/typography", "@tailwindcss/forms",
       "bits-ui", "@melt-ui/svelte", "shadcn-svelte",
       "nanostores",
-      "zod", "sveltekit-superforms",
+      "zod",
       "axios", "ky",
       "@tanstack/svelte-query", "@tanstack/svelte-table",
       "svelte-query",
@@ -300,14 +300,13 @@
       "jose", "jsonwebtoken",
       "uuid", "nanoid",
       "posthog-js",
-      "@sveltejs/adapter-vercel", "@sveltejs/adapter-node",
       "vitest", "@testing-library/svelte"
     ],
     "svelte-vite-js": [
       "tailwindcss", "@tailwindcss/typography", "@tailwindcss/forms",
       "bits-ui", "@melt-ui/svelte", "shadcn-svelte",
       "nanostores",
-      "zod", "sveltekit-superforms",
+      "zod",
       "axios", "ky",
       "@tanstack/svelte-query", "@tanstack/svelte-table",
       "svelte-query",
@@ -324,7 +323,6 @@
       "jose", "jsonwebtoken",
       "uuid", "nanoid",
       "posthog-js",
-      "@sveltejs/adapter-vercel", "@sveltejs/adapter-node",
       "vitest", "@testing-library/svelte"
     ],
     "vanilla-vite": [
