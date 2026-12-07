@@ -1,6 +1,8 @@
 package scaffold
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,29 +11,67 @@ import (
 	"github.com/slouowzee/kapi/internal/packagemanager"
 )
 
-func TestProjectNameError(t *testing.T) {
+func TestJsStagingDir(t *testing.T) {
 	tests := []struct {
-		name    string
-		eco     string
-		dir     string
-		wantErr bool
+		name string
+		eco  string
+		dir  string
+		want string
 	}{
-		{name: "valid js name", eco: "js", dir: "/home/me/my-app", wantErr: false},
-		{name: "js uppercase", eco: "js", dir: "/home/me/MyApp", wantErr: true},
-		{name: "js space", eco: "js", dir: "/home/me/my app", wantErr: true},
-		{name: "js leading dot", eco: "js", dir: "/home/me/.app", wantErr: true},
-		{name: "js leading underscore", eco: "js", dir: "/home/me/_app", wantErr: true},
-		{name: "js too long", eco: "js", dir: "/home/me/" + strings.Repeat("a", 215), wantErr: true},
-		{name: "php uppercase is fine", eco: "php", dir: "/home/me/MyApp", wantErr: false},
+		{name: "valid js name", eco: "js", dir: "/home/me/my-app", want: ""},
+		{name: "js uppercase", eco: "js", dir: "/home/me/TP3", want: "/home/me/tp3"},
+		{name: "js space", eco: "js", dir: "/home/me/My App", want: "/home/me/my-app"},
+		{name: "js leading dot", eco: "js", dir: "/home/me/.app", want: "/home/me/app"},
+		{name: "js leading underscore", eco: "js", dir: "/home/me/_app", want: "/home/me/app"},
+		{name: "php uppercase is fine", eco: "php", dir: "/home/me/MyApp", want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fw := jsfw("nextjs")
 			fw.Ecosystem = tt.eco
-			if got := ProjectNameError(fw, tt.dir) != ""; got != tt.wantErr {
-				t.Errorf("ProjectNameError(%q) error = %v, want %v", tt.dir, got, tt.wantErr)
+			want := tt.want
+			if want != "" {
+				want = filepath.FromSlash(want)
+			}
+			if got := jsStagingDir(fw, filepath.FromSlash(tt.dir)); got != want {
+				t.Errorf("jsStagingDir(%q) = %q, want %q", tt.dir, got, want)
 			}
 		})
+	}
+}
+
+func TestPlan_StagesInvalidJsName(t *testing.T) {
+	steps := frameworkSteps(filepath.FromSlash("/tmp/x/TP3"), jsfw("nextjs"), packagemanager.NPM)
+	labels := stepLabels(steps)
+	if len(steps) != 2 || !strings.Contains(labels[0], "create-next-app@latest tp3 ") || labels[1] != "mv tp3 TP3" {
+		t.Errorf("steps = %v, want create-next-app in tp3 then mv tp3 TP3", labels)
+	}
+}
+
+func TestMoveStep(t *testing.T) {
+	for _, preExisting := range []bool{false, true} {
+		parent := t.TempDir()
+		staging, target := filepath.Join(parent, "my-app"), filepath.Join(parent, "My App")
+		if err := os.MkdirAll(staging, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, "package.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if preExisting {
+			if err := os.Mkdir(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := moveStep(staging, target).Fn(); err != nil {
+			t.Fatalf("preExisting=%v: %v", preExisting, err)
+		}
+		if _, err := os.Stat(filepath.Join(target, "package.json")); err != nil {
+			t.Errorf("preExisting=%v: project not moved: %v", preExisting, err)
+		}
+		if _, err := os.Stat(staging); !os.IsNotExist(err) {
+			t.Errorf("preExisting=%v: staging folder still there", preExisting)
+		}
 	}
 }
 

@@ -60,9 +60,11 @@ homebrew_casks:
     hooks:
       post:
         # The binary is not notarized: drop the quarantine flag on macOS.
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/kapi"]
+        # NOTE: install_steps (GoReleaser >= 2.19) generates postflight_steps;
+        # the Ruby postflight block it replaces is deprecated by Homebrew.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/kapi"]
           end
 
 nfpms:

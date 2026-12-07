@@ -81,12 +81,11 @@ func TestPreflight(t *testing.T) {
 			wantBlocking: []string{"node is not installed"},
 		},
 		{
-			name:         "invalid js project name",
-			dir:          "My App",
-			fw:           jsfw("nextjs"),
-			pm:           packagemanager.NPM,
-			env:          fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil),
-			wantBlocking: []string{"not a valid npm package name"},
+			name: "uppercase js folder is staged, not blocked",
+			dir:  "TP3",
+			fw:   jsfw("nextjs"),
+			pm:   packagemanager.NPM,
+			env:  fakePreflightEnv(allTools, identity, "", config.TokenScopes{}, nil),
 		},
 		{
 			name:         "initial commit without git identity",
@@ -334,5 +333,17 @@ func TestExtrasPreflight(t *testing.T) {
 			assertIssues(t, "blocking", blocking, tt.wantBlocking)
 			assertIssues(t, "warning", warnings, tt.wantWarnings)
 		})
+	}
+}
+
+func TestPreflight_StagingFolderTaken(t *testing.T) {
+	parent := t.TempDir()
+	if err := os.Mkdir(filepath.Join(parent, "my-app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := fakePreflightEnv([]string{"node", "npm", "npx"}, nil, "", config.TokenScopes{}, nil)
+	issues := preflight(context.Background(), env, filepath.Join(parent, "My App"), jsfw("nextjs"), gitconfig.GitConfig{}, packagemanager.NPM, false)
+	if len(issues) != 1 || !issues[0].Blocking || !strings.Contains(issues[0].Message, "already exists") {
+		t.Errorf("issues = %+v, want one blocking staging conflict", issues)
 	}
 }

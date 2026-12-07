@@ -308,3 +308,45 @@ func TestNav_PinnedPackageManagerSkipsChoice(t *testing.T) {
 		t.Errorf("screen = %v pm = %v, want the summary with Bun", a.screen, a.selectedPM)
 	}
 }
+
+func TestNav_EscWalksBackFromSummary(t *testing.T) {
+	a := recapApp(t)
+	for _, want := range []Screen{ScreenExtras, ScreenGit, ScreenPackages, ScreenFramework} {
+		a, _ = send(t, a, key("esc"))
+		if a.screen != want || a.editMode {
+			t.Fatalf("screen=%v editMode=%v, want %v outside edit mode", a.screen, a.editMode, want)
+		}
+	}
+}
+
+func TestNav_EscFromJsSummaryGoesToPackageManager(t *testing.T) {
+	a := recapApp(t)
+	a.selectedFramework = registry.Framework{ID: "nextjs", Ecosystem: "js"}
+	a.selectedPM = packagemanager.NPM
+	a, _ = a.goToRecap()
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenPMSelect || a.editMode {
+		t.Fatalf("screen=%v editMode=%v, want the package manager screen", a.screen, a.editMode)
+	}
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenExtras {
+		t.Errorf("screen = %v, want extras", a.screen)
+	}
+}
+
+func TestNav_EscFromPresetSummaryGoesToFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := preset.Save("lara", config.Preset{Framework: "laravel"}); err != nil {
+		t.Fatal(err)
+	}
+	a := App{width: 80, height: 24, selectedDir: filepath.Join(t.TempDir(), "app")}
+	a, _ = a.applyPreset("lara")
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenFolder || a.pendingPreset != "lara" {
+		t.Fatalf("screen = %v pending = %q, want the folder with the preset pending", a.screen, a.pendingPreset)
+	}
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenPresetSelect {
+		t.Errorf("screen = %v, want the preset list", a.screen)
+	}
+}
