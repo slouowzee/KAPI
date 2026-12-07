@@ -28,6 +28,9 @@ const (
 	RECAP_SECTION_CONFIRM
 	RECAP_SECTION_SAVE_PRESET
 	RECAP_SECTION_ABANDON
+	// RECAP_SECTION_PREVIOUS is not a row: esc steps back to the previous
+	// wizard screen instead of editing a section.
+	RECAP_SECTION_PREVIOUS
 )
 
 type RecapModel struct {
@@ -209,7 +212,7 @@ func (m RecapModel) Update(msg tea.Msg) (RecapModel, tea.Cmd) {
 				m.backPressed = true
 			}
 		case "esc":
-			m.backSection = RECAP_SECTION_GIT
+			m.backSection = RECAP_SECTION_PREVIOUS
 			m.backPressed = true
 		case "p":
 			m.togglePreview()

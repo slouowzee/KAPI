@@ -73,6 +73,9 @@ type App struct {
 
 	// pendingPreset is the preset to apply once the directory is chosen.
 	pendingPreset string
+	// appliedPreset is the preset that filled the summary: it skipped the
+	// wizard screens, so esc on the summary goes back to the folder.
+	appliedPreset string
 }
 
 func New() App {
@@ -169,6 +172,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if updated.IsNewProjectSelected() {
 			a.welcome.ConsumeEnter()
+			a.appliedPreset = ""
 			a.screen = ScreenFolder
 			a.folder = screens.Folder(a.width, a.height, "")
 			return a, a.folder.Init()
@@ -328,8 +332,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if updated.IsBackCancelled() {
 			a.packages.ConsumeBackCancelled()
 			a.selectedPackages = updated.SavedPackages()
-			a.editMode = false
-			return a.goToRecap()
+			if a.editMode {
+				a.editMode = false
+				return a.goToRecap()
+			}
+			a.screen = ScreenFramework
+			return a, nil
 		}
 		if updated.IsBack() {
 			a.packages.ConsumeBack()
@@ -449,12 +457,25 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.selectedGit = screens.GitConfig{}
 			a.selectedExtras = extras.Extras{}
 			a.editMode = false
+			a.appliedPreset = ""
 			a.screen = ScreenWelcome
 			a.welcome = screens.NewWelcome(a.width, a.height)
 			return a, a.welcome.Init()
 		}
 		if updated.IsBack() {
 			a.recap.ConsumeBack()
+			if updated.BackSection() == screens.RECAP_SECTION_PREVIOUS {
+				if a.appliedPreset != "" {
+					a.pendingPreset, a.appliedPreset = a.appliedPreset, ""
+					a.screen = ScreenFolder
+					a.folder = screens.Folder(a.width, a.height, a.selectedDir)
+					return a, a.folder.Init()
+				}
+				if a.selectedFramework.Ecosystem == "js" && a.selectedFramework.PackageManager == "" {
+					return a.goToPMSelect()
+				}
+				return a.goToExtras()
+			}
 			a.editMode = true
 			switch updated.BackSection() {
 			case screens.RECAP_SECTION_FOLDER:
@@ -675,6 +696,7 @@ func (a App) applyPreset(name string) (App, tea.Cmd) {
 	a.selectedExtras = s.Extras
 	// NOTE: goToRecap reads the cart back from the packages screen.
 	a.packages = screens.NewPackagesFromCart(a.width, a.height, s.Framework, a.selectedDir, s.Packages)
+	a.appliedPreset = name
 	return a.goToRecap()
 }
 

@@ -201,6 +201,9 @@ func pushStep(targetDir string) Step {
 }
 
 func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.PM) []Step {
+	if staging := jsStagingDir(fw, targetDir); staging != "" {
+		return append(frameworkSteps(staging, fw, pm), moveStep(staging, targetDir))
+	}
 	name := filepath.Base(targetDir)
 	parent := filepath.Dir(targetDir)
 
