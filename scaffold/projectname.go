@@ -54,8 +54,6 @@ func moveStep(staging, targetDir string) Step {
 			if err != nil {
 				return err
 			}
-			// NOTE: an empty folder picked beforehand blocks the rename; on
-			// case-insensitive disks it is the staging folder itself.
 			if dst, err := os.Stat(targetDir); err == nil && !os.SameFile(src, dst) {
 				if err := os.Remove(targetDir); err != nil {
 					return fmt.Errorf("replace %s: %w", targetDir, err)

@@ -332,8 +332,6 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if updated.IsBackCancelled() {
 			a.packages.ConsumeBackCancelled()
 			a.selectedPackages = updated.SavedPackages()
-			// NOTE: a cart restored outside edit mode (walking back from the
-			// summary) keeps going back instead of returning to the summary.
 			if a.editMode {
 				a.editMode = false
 				return a.goToRecap()
@@ -466,8 +464,6 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if updated.IsBack() {
 			a.recap.ConsumeBack()
-			// NOTE: esc walks the wizard back; editing a section from esc made
-			// that screen's own esc return here, looping between the two.
 			if updated.BackSection() == screens.RECAP_SECTION_PREVIOUS {
 				if a.appliedPreset != "" {
 					a.pendingPreset, a.appliedPreset = a.appliedPreset, ""
