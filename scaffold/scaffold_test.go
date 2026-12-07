@@ -1041,3 +1041,19 @@ func TestCIGithubStep_ActionVersionsAndPnpmPin(t *testing.T) {
 		})
 	}
 }
+
+func TestFrameworkSteps_ViteLanguage(t *testing.T) {
+	tests := map[string]string{
+		"react-vite":      "--template react-ts",
+		"react-vite-js":   "--template react ",
+		"vue-vite-js":     "--template vue ",
+		"svelte-vite-js":  "--template svelte ",
+		"vanilla-vite-js": "--template vanilla ",
+	}
+	for id, want := range tests {
+		steps := frameworkSteps("/tmp/x/app", jsfw(id), packagemanager.PNPM)
+		if len(steps) != 1 || !strings.Contains(steps[0].Label+" ", want) {
+			t.Errorf("%s: steps = %v, want %q", id, stepLabels(steps), want)
+		}
+	}
+}

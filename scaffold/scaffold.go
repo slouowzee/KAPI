@@ -317,6 +317,14 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 		return jsCreateStreamStep(parent, pm, "vite@latest", viteArgs(pm, name, "svelte-ts")...)
 	case "vanilla-vite":
 		return jsCreateStreamStep(parent, pm, "vite@latest", viteArgs(pm, name, "vanilla-ts")...)
+	case "react-vite-js":
+		return jsCreateStreamStep(parent, pm, "vite@latest", viteArgs(pm, name, "react")...)
+	case "vue-vite-js":
+		return jsCreateStreamStep(parent, pm, "vite@latest", viteArgs(pm, name, "vue")...)
+	case "svelte-vite-js":
+		return jsCreateStreamStep(parent, pm, "vite@latest", viteArgs(pm, name, "svelte")...)
+	case "vanilla-vite-js":
+		return jsCreateStreamStep(parent, pm, "vite@latest", viteArgs(pm, name, "vanilla")...)
 	case "express":
 		return jsExecStreamStep(parent, pm, "express-generator", name)
 	case "fastify":
