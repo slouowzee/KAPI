@@ -115,9 +115,14 @@ func TestSettings_RemoveSavedData(t *testing.T) {
 			m := NewSettings(80, 24)
 			m.menuCursor = tt.item
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-			m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
+			x := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}
+			m, cmd := m.Update(x)
+			if cmd != nil || !strings.Contains(m.View(), "Press x again") {
+				t.Fatal("a first x must only ask for confirmation")
+			}
+			m, cmd = m.Update(x)
 			if cmd == nil {
-				t.Fatal("x should remove the entry under the cursor")
+				t.Fatal("a second x should remove the entry under the cursor")
 			}
 			m, _ = m.Update(cmd())
 			if m.lastErr != nil {

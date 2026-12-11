@@ -235,6 +235,8 @@ type SettingsModel struct {
 	listItem   int
 	entries    []settingsEntry
 	listCursor int
+	// confirmRemove is set by a first [x]: a second one removes the entry.
+	confirmRemove bool
 
 	lastMsg string
 	lastErr error
@@ -510,6 +512,8 @@ func (m SettingsModel) updateSigning(msg tea.Msg) (SettingsModel, tea.Cmd) {
 }
 
 func (m SettingsModel) handleListKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
+	armed := m.confirmRemove
+	m.confirmRemove = false
 	switch msg.String() {
 	case "esc":
 		m.lastMsg = ""
@@ -524,9 +528,17 @@ func (m SettingsModel) handleListKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 			m.listCursor++
 		}
 	case "x", "delete":
-		if m.listCursor < len(m.entries) {
-			return m, removeSettingsEntryCmd(m.listItem, m.entries[m.listCursor])
+		if m.listCursor >= len(m.entries) {
+			break
 		}
+		if !armed {
+			// NOTE: saved data cannot be recovered once removed.
+			m.confirmRemove = true
+			m.lastMsg, m.lastErr = "Press x again to remove "+m.entries[m.listCursor].name, nil
+			break
+		}
+		m.lastMsg = ""
+		return m, removeSettingsEntryCmd(m.listItem, m.entries[m.listCursor])
 	}
 	return m, nil
 }
