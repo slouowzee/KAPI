@@ -93,3 +93,53 @@ func TestRenderStats_ShowsLoadingUntilCached(t *testing.T) {
 		t.Errorf("renderStats() = %q, should no longer show the loading indicator", got)
 	}
 }
+
+func TestFramework_Variants(t *testing.T) {
+	fws := []registry.Framework{
+		{ID: "symfony", Name: "Symfony", Variant: "Web app", Ecosystem: "js"},
+		{ID: "symfony-skeleton", Name: "Symfony", Variant: "Minimal skeleton", VariantOf: "symfony", Ecosystem: "js"},
+		{ID: "api-platform", Name: "Symfony", Variant: "API Platform", VariantOf: "symfony", Ecosystem: "js"},
+		{ID: "slim", Name: "Slim", Ecosystem: "js"},
+	}
+	right := tea.KeyMsg{Type: tea.KeyRight}
+	left := tea.KeyMsg{Type: tea.KeyLeft}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	t.Run("only parents are listed", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		if len(m.visible) != 2 || m.visible[0].ID != "symfony" || m.visible[1].ID != "slim" {
+			t.Fatalf("visible = %v", m.visible)
+		}
+	})
+
+	t.Run("arrows cycle and enter picks the variant", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		m, _ = m.Update(right)
+		m, _ = m.Update(right)
+		m, _ = m.Update(right) // wraps back to the parent
+		m, _ = m.Update(left)  // wraps to the last variant
+		m, _ = m.Update(enter)
+		if !m.Done() || m.SelectedFramework().ID != "api-platform" {
+			t.Errorf("selected %q, want api-platform", m.SelectedFramework().ID)
+		}
+	})
+
+	t.Run("arrows do nothing without variants", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = m.Update(right)
+		m, _ = m.Update(enter)
+		if m.SelectedFramework().ID != "slim" {
+			t.Errorf("selected %q, want slim", m.SelectedFramework().ID)
+		}
+	})
+
+	t.Run("search matches a variant and picks it", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("api")})
+		m, _ = m.Update(enter)
+		if m.SelectedFramework().ID != "api-platform" {
+			t.Errorf("selected %q, want api-platform", m.SelectedFramework().ID)
+		}
+	})
+}

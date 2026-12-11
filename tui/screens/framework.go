@@ -47,6 +47,11 @@ type FrameworkModel struct {
 
 	all     []registry.Framework
 	visible []registry.Framework
+	// variants holds every framework of the ecosystem, variants included;
+	// all and visible only list the parents. variantIdx is the variant picked
+	// for each parent ID (0, the parent itself, when unset).
+	variants   []registry.Framework
+	variantIdx map[string]int
 
 	query  string
 	cursor int
@@ -97,11 +102,61 @@ func (m FrameworkModel) Init() tea.Cmd {
 	return loadFrameworksCmd()
 }
 
+// currentFramework is the focused framework, resolved to its picked variant.
 func (m FrameworkModel) currentFramework() (registry.Framework, bool) {
 	if len(m.visible) == 0 || m.cursor >= len(m.visible) {
 		return registry.Framework{}, false
 	}
-	return m.visible[m.cursor], true
+	fw := m.visible[m.cursor]
+	if vs := registry.Variants(m.variants, fw.ID); len(vs) > 0 {
+		return vs[m.variantIdx[fw.ID]], true
+	}
+	return fw, true
+}
+
+// cycleVariant moves the focused framework's variant by delta, wrapping.
+func (m *FrameworkModel) cycleVariant(delta int) {
+	if len(m.visible) == 0 || m.cursor >= len(m.visible) {
+		return
+	}
+	id := m.visible[m.cursor].ID
+	vs := registry.Variants(m.variants, id)
+	if len(vs) == 0 {
+		return
+	}
+	if m.variantIdx == nil {
+		m.variantIdx = make(map[string]int)
+	}
+	m.variantIdx[id] = (m.variantIdx[id] + delta + len(vs)) % len(vs)
+}
+
+// applyFilter refilters the list; a framework also matches through one of
+// its variants, which then becomes the picked one ("api" finds Symfony with
+// API Platform).
+func (m *FrameworkModel) applyFilter() {
+	m.cursor = 0
+	if m.query == "" {
+		m.visible = m.all
+		return
+	}
+	m.visible = nil
+	for _, fw := range m.all {
+		if len(fuzzyFilter([]registry.Framework{fw}, m.query)) > 0 {
+			m.visible = append(m.visible, fw)
+			continue
+		}
+		for i, v := range registry.Variants(m.variants, fw.ID) {
+			v.Name = v.Variant
+			if len(fuzzyFilter([]registry.Framework{v}, m.query)) > 0 {
+				if m.variantIdx == nil {
+					m.variantIdx = make(map[string]int)
+				}
+				m.variantIdx[fw.ID] = i
+				m.visible = append(m.visible, fw)
+				break
+			}
+		}
+	}
 }
 
 func (m FrameworkModel) Update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
@@ -148,7 +203,11 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			break
 		}
 		for _, fw := range msg.frameworks {
-			if fw.Ecosystem == m.ecosystem {
+			if fw.Ecosystem != m.ecosystem {
+				continue
+			}
+			m.variants = append(m.variants, fw)
+			if fw.VariantOf == "" {
 				m.all = append(m.all, fw)
 			}
 		}
@@ -172,16 +231,19 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 		case "esc":
 			if m.query != "" {
 				m.query = ""
-				m.visible = m.all
-				m.cursor = 0
+				m.applyFilter()
 			} else {
 				m.backPressed = true
 			}
 		case "enter":
-			if len(m.visible) > 0 {
-				m.selected = m.visible[m.cursor]
+			if fw, ok := m.currentFramework(); ok {
+				m.selected = fw
 				m.done = true
 			}
+		case "left":
+			m.cycleVariant(-1)
+		case "right":
+			m.cycleVariant(1)
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
@@ -194,14 +256,12 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			if len(m.query) > 0 {
 				runes := []rune(m.query)
 				m.query = string(runes[:len(runes)-1])
-				m.visible = fuzzyFilter(m.all, m.query)
-				m.cursor = 0
+				m.applyFilter()
 			}
 		default:
 			if len(msg.Runes) > 0 {
 				m.query += string(msg.Runes)
-				m.visible = fuzzyFilter(m.all, m.query)
-				m.cursor = 0
+				m.applyFilter()
 			}
 		}
 	}
@@ -277,11 +337,14 @@ func (m FrameworkModel) View() string {
 
 	sb.WriteString(box + "\n\n")
 
-	var hints string
+	hints := "  [↑↓] navigate   "
+	if fw, ok := m.currentFramework(); ok && fw.Variant != "" {
+		hints += "[←→] variant   "
+	}
 	if m.query != "" {
-		hints = "  [↑↓] navigate   [↵] select   [esc] clear   [ctrl+c] quit"
+		hints += "[↵] select   [esc] clear   [ctrl+c] quit"
 	} else {
-		hints = "  [↑↓] navigate   [↵] select   [esc] back   [ctrl+c] quit"
+		hints += "[↵] select   [esc] back   [ctrl+c] quit"
 	}
 	sb.WriteString(styles.MutedStyle.Render(hints) + "\n")
 
@@ -327,12 +390,16 @@ func (m FrameworkModel) renderList(listWidth int) string {
 
 	for i, fw := range m.visible[windowStart:windowEnd] {
 		absIdx := windowStart + i
+		variant := ""
+		if vs := registry.Variants(m.variants, fw.ID); len(vs) > 0 {
+			variant = styles.MutedStyle.Render("  ‹" + vs[m.variantIdx[fw.ID]].Variant + "›")
+		}
 		if absIdx == m.cursor {
 			cur := styles.CursorStyle.Render(" ❯❯")
 			label := styles.SelectedStyle.Render(" " + fw.Name)
-			fmt.Fprintf(&sb, "%s%s\n", cur, label)
+			fmt.Fprintf(&sb, "%s%s%s\n", cur, label, variant)
 		} else {
-			fmt.Fprintf(&sb, "    %s\n", styles.DimStyle.Render(fw.Name))
+			fmt.Fprintf(&sb, "    %s%s\n", styles.DimStyle.Render(fw.Name), variant)
 		}
 	}
 
@@ -352,6 +419,16 @@ func (m FrameworkModel) renderStats() string {
 	var sb strings.Builder
 
 	sb.WriteString(styles.TitleStyle.Render(fw.Name) + "\n")
+	if fw.Variant != "" {
+		parent := fw.ID
+		if fw.VariantOf != "" {
+			parent = fw.VariantOf
+		}
+		n := len(registry.Variants(m.variants, parent))
+		sb.WriteString(styles.MutedStyle.Render("Variant  ") +
+			styles.SelectedStyle.Render("‹ "+fw.Variant+" ›") +
+			styles.DimStyle.Render(fmt.Sprintf("  %d/%d", m.variantIdx[parent]+1, n)) + "\n")
+	}
 	sb.WriteString(styles.DimStyle.Render(fw.Description) + "\n")
 
 	if len(fw.Tags) > 0 {

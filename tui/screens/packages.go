@@ -45,10 +45,14 @@ type defaultsLoadedMsg struct {
 	results []packages.Package
 }
 
-func loadDefaultsCmd(frameworkID string, isPhp bool) tea.Cmd {
+func loadDefaultsCmd(fw registry.Framework, isPhp bool) tea.Cmd {
 	return func() tea.Msg {
-		names, ok := packages.DefaultsByFramework[frameworkID]
-		if !ok || len(names) == 0 {
+		names, ok := packages.DefaultsByFramework[fw.ID]
+		if !ok {
+			// NOTE: a variant without its own list shares its framework's.
+			names = packages.DefaultsByFramework[fw.VariantOf]
+		}
+		if len(names) == 0 {
 			return defaultsLoadedMsg{}
 		}
 		return defaultsLoadedMsg{results: packages.FetchDefaults(context.Background(), names, isPhp)}
@@ -322,7 +326,7 @@ func (m PackagesModel) getFilteredFrozen() []frozenViewEntry {
 }
 
 func (m PackagesModel) Init() tea.Cmd {
-	return tea.Batch(loadDefaultsCmd(m.framework.ID, m.isPhp), loadFavoritesCmd(m.framework.ID))
+	return tea.Batch(loadDefaultsCmd(m.framework, m.isPhp), loadFavoritesCmd(m.framework.ID))
 }
 
 // packageDescription returns the description to show in the detail panel,
@@ -1029,7 +1033,7 @@ func (m PackagesModel) View() string {
 
 	sb.WriteString("\n")
 	sb.WriteString(styles.TitleStyle.Render("  Additional packages") + "\n")
-	sb.WriteString(styles.DimStyle.Render("  "+m.framework.Name+"  ·  "+truncatePath(m.targetDir)) + "\n")
+	sb.WriteString(styles.DimStyle.Render("  "+m.framework.Label()+"  ·  "+truncatePath(m.targetDir)) + "\n")
 	sb.WriteString("\n")
 
 	listWidth, panelWidth := layoutWidths(m.width)

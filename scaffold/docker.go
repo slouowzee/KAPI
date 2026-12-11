@@ -49,6 +49,7 @@ var dockerProfiles = map[string]dockerProfile{
 	"laravel":             {kind: DOCKER_PHP, docroot: "public", assets: true},
 	"laravel-starter-kit": {kind: DOCKER_PHP, docroot: "public", assets: true},
 	"symfony":             {kind: DOCKER_PHP, docroot: "public"},
+	"symfony-skeleton":    {kind: DOCKER_PHP, docroot: "public"},
 	"api-platform":        {kind: DOCKER_PHP, docroot: "public"},
 	"slim":                {kind: DOCKER_PHP, docroot: "public"},
 	"codeigniter":         {kind: DOCKER_PHP, docroot: "public"},

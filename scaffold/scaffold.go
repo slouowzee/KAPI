@@ -225,6 +225,11 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 			Label:    "symfony new " + name + " --webapp",
 			StreamFn: streamCmd(parent, "symfony", "new", name, "--webapp"),
 		}}
+	case "symfony-skeleton":
+		return []Step{{
+			Label:    "symfony new " + name,
+			StreamFn: streamCmd(parent, "symfony", "new", name),
+		}}
 	case "slim":
 		return []Step{{
 			Label:    "composer create-project slim/slim-skeleton " + name,

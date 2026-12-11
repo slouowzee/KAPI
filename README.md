@@ -31,11 +31,13 @@ Are you wondering what KAPI is? Well, if I tried to enumerate every single featu
 
 | Ecosystem | Frameworks |
 |---|---|
-| **PHP** | Laravel, Laravel starter kits (React, Vue, Svelte, Livewire), Symfony, API Platform, Slim, CodeIgniter, Yii, WordPress (Bedrock), Drupal, CakePHP, Laminas, Phalcon, FuelPHP, Leaf PHP, vanilla PHP |
-| **JavaScript / TypeScript** | Next.js, Nuxt, Remix, React Router, TanStack Start, Astro, Gatsby, SvelteKit, Analog, Qwik, React / Vue / Svelte / vanilla with Vite, Express, Fastify, NestJS, Hono, Elysia |
+| **PHP** | Laravel (default skeleton or starter kit: React, Vue, Svelte, Livewire), Symfony (web app, minimal skeleton or API Platform), Slim, CodeIgniter, Yii, WordPress (Bedrock), Drupal, CakePHP, Laminas, Phalcon, FuelPHP, Leaf PHP, vanilla PHP |
+| **JavaScript / TypeScript** | Next.js, Nuxt, Remix, React Router, TanStack Start, Astro, Gatsby, SvelteKit, Analog, Qwik, React / Vue / Svelte / vanilla with Vite (TypeScript or JavaScript), Express, Fastify, NestJS, Hono, Elysia |
 | **Mobile & desktop** | React Native, Expo, Tauri, Electron |
 
 Some initializers (create-next-app, the Laravel installer, create-tauri-app…) ask their own questions in the terminal. The Laravel starter kits need the [Laravel installer](https://laravel.com/docs/installation), Tauri needs Rust (`cargo`), and Elysia always uses Bun.
+
+Frameworks with several skeletons show a variant next to their name on the framework screen: pick it with `←` `→`. Searching a variant (`api`, `starter`) selects it.
 
 ## Installation
 

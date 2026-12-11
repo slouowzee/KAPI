@@ -4,6 +4,7 @@
       "id": "laravel",
       "detect": ["laravel/framework"],
       "name": "Laravel",
+      "variant": "Default skeleton",
       "ecosystem": "php",
       "description": "The PHP framework for web artisans",
       "tags": ["full-stack", "mvc", "orm", "queue", "artisan"],
@@ -13,23 +14,28 @@
     {
       "id": "laravel-starter-kit",
       "detect": ["laravel/framework", "inertiajs/inertia-laravel|livewire/flux"],
-      "name": "Laravel starter kit",
-      "ecosystem": "php",
+      "variant_of": "laravel",
+      "variant": "Starter kit",
       "description": "Laravel with a React, Vue, Svelte or Livewire starter kit, through the Laravel installer",
       "tags": ["full-stack", "auth", "inertia", "livewire", "starter-kit"],
-      "packagist_package": "laravel/laravel",
-      "github_repo": "laravel/laravel",
       "interactive": true
     },
     {
       "id": "symfony",
       "detect": ["symfony/framework-bundle"],
       "name": "Symfony",
+      "variant": "Web app",
       "ecosystem": "php",
       "description": "High performance PHP framework for web applications",
       "tags": ["full-stack", "mvc", "components", "enterprise"],
       "packagist_package": "symfony/symfony",
       "github_repo": "symfony/symfony"
+    },
+    {
+      "id": "symfony-skeleton",
+      "variant_of": "symfony",
+      "variant": "Minimal skeleton",
+      "description": "Bare Symfony skeleton for microservices, console apps and APIs: add only the bundles you need"
     },
     {
       "id": "slim",
@@ -134,8 +140,8 @@
     {
       "id": "api-platform",
       "detect": ["api-platform/core", "symfony/framework-bundle"],
-      "name": "API Platform",
-      "ecosystem": "php",
+      "variant_of": "symfony",
+      "variant": "API Platform",
       "description": "REST and GraphQL framework to build API-first projects, built on Symfony",
       "tags": ["api", "rest", "graphql", "symfony", "json-ld"],
       "packagist_package": "api-platform/core",
@@ -271,7 +277,8 @@
     {
       "id": "react-vite",
       "detect": ["react", "vite"],
-      "name": "React (TS)",
+      "name": "React",
+      "variant": "TypeScript",
       "ecosystem": "js",
       "type": "library",
       "description": "React SPA — no meta-framework, just Vite + React + TypeScript",
@@ -281,19 +288,15 @@
     },
     {
       "id": "react-vite-js",
-      "detect": ["react", "vite"],
-      "name": "React (JS)",
-      "ecosystem": "js",
-      "type": "library",
-      "description": "React SPA — no meta-framework, just Vite + React + JavaScript",
-      "tags": ["react", "spa", "vite", "frontend"],
-      "npm_package": "react",
-      "github_repo": "facebook/react"
+      "variant_of": "react-vite",
+      "variant": "JavaScript",
+      "description": "React SPA — no meta-framework, just Vite + React + JavaScript"
     },
     {
       "id": "vue-vite",
       "detect": ["vue", "vite"],
-      "name": "Vue (TS)",
+      "name": "Vue",
+      "variant": "TypeScript",
       "ecosystem": "js",
       "type": "library",
       "description": "Vue SPA — no meta-framework, just Vite + Vue + TypeScript",
@@ -303,19 +306,15 @@
     },
     {
       "id": "vue-vite-js",
-      "detect": ["vue", "vite"],
-      "name": "Vue (JS)",
-      "ecosystem": "js",
-      "type": "library",
-      "description": "Vue SPA — no meta-framework, just Vite + Vue + JavaScript",
-      "tags": ["vue", "spa", "vite", "frontend"],
-      "npm_package": "vue",
-      "github_repo": "vuejs/core"
+      "variant_of": "vue-vite",
+      "variant": "JavaScript",
+      "description": "Vue SPA — no meta-framework, just Vite + Vue + JavaScript"
     },
     {
       "id": "svelte-vite",
       "detect": ["svelte", "vite"],
-      "name": "Svelte (TS)",
+      "name": "Svelte",
+      "variant": "TypeScript",
       "ecosystem": "js",
       "type": "library",
       "description": "Svelte SPA — no meta-framework, just Vite + Svelte + TypeScript",
@@ -325,19 +324,15 @@
     },
     {
       "id": "svelte-vite-js",
-      "detect": ["svelte", "vite"],
-      "name": "Svelte (JS)",
-      "ecosystem": "js",
-      "type": "library",
-      "description": "Svelte SPA — no meta-framework, just Vite + Svelte + JavaScript",
-      "tags": ["svelte", "spa", "vite", "frontend"],
-      "npm_package": "svelte",
-      "github_repo": "sveltejs/svelte"
+      "variant_of": "svelte-vite",
+      "variant": "JavaScript",
+      "description": "Svelte SPA — no meta-framework, just Vite + Svelte + JavaScript"
     },
     {
       "id": "vanilla-vite",
       "detect": ["vite"],
-      "name": "Vanilla (TS)",
+      "name": "Vanilla",
+      "variant": "TypeScript",
       "ecosystem": "js",
       "type": "library",
       "description": "Plain TypeScript project with Vite — no framework, no UI library",
@@ -347,14 +342,9 @@
     },
     {
       "id": "vanilla-vite-js",
-      "detect": ["vite"],
-      "name": "Vanilla (JS)",
-      "ecosystem": "js",
-      "type": "library",
-      "description": "Plain JavaScript project with Vite — no framework, no UI library",
-      "tags": ["vanilla", "spa", "vite", "javascript"],
-      "npm_package": "vite",
-      "github_repo": "vitejs/vite"
+      "variant_of": "vanilla-vite",
+      "variant": "JavaScript",
+      "description": "Plain JavaScript project with Vite — no framework, no UI library"
     },
     {
       "id": "express",

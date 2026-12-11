@@ -180,7 +180,7 @@ func Summary(p config.Preset) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parts := []string{fw.Name, fmt.Sprintf("%d packages", len(p.Packages))}
+	parts := []string{fw.Label(), fmt.Sprintf("%d packages", len(p.Packages))}
 	if p.PackageManager != "" {
 		parts = append(parts, p.PackageManager)
 	}

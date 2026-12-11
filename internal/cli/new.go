@@ -337,7 +337,7 @@ func newPlan(req newRequest) string {
 	}
 	sb.WriteString("  " + styles.TitleStyle.Render("New project") + "\n")
 	row("Directory", req.dir)
-	row("Framework", s.Framework.Name)
+	row("Framework", s.Framework.Label())
 	names := make([]string, len(s.Packages))
 	for i, p := range s.Packages {
 		names[i] = p.Name

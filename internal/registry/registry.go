@@ -28,6 +28,41 @@ type Framework struct {
 	// Detect lists the dependencies that identify an existing project using
 	// this framework; all must be present, "a|b" accepts either.
 	Detect []string `json:"detect,omitempty"`
+	// VariantOf names the framework this entry is a variant of (another
+	// skeleton or language of the same framework): the Framework screen
+	// offers it under its parent instead of listing it. Empty display and
+	// stats fields are inherited from the parent.
+	VariantOf string `json:"variant_of,omitempty"`
+	// Variant labels the entry among its framework's variants ("TypeScript").
+	Variant string `json:"variant,omitempty"`
+}
+
+// Label is the framework name with its variant, for summaries.
+func (f Framework) Label() string {
+	if f.Variant == "" {
+		return f.Name
+	}
+	return f.Name + " · " + f.Variant
+}
+
+// Variants returns the parent framework followed by its variants, in
+// registry order; a framework without variants yields nothing.
+func Variants(all []Framework, parentID string) []Framework {
+	var out []Framework
+	for _, f := range all {
+		if f.VariantOf == parentID {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	for _, f := range all {
+		if f.ID == parentID {
+			return append([]Framework{f}, out...)
+		}
+	}
+	return nil
 }
 
 type registryPayload struct {
@@ -39,7 +74,38 @@ func Load() ([]Framework, error) {
 	if err := json.Unmarshal(embeddedData, &payload); err != nil {
 		return nil, err
 	}
+	byID := make(map[string]Framework, len(payload.Frameworks))
+	for _, f := range payload.Frameworks {
+		byID[f.ID] = f
+	}
+	for i, f := range payload.Frameworks {
+		if f.VariantOf != "" {
+			payload.Frameworks[i] = inherit(f, byID[f.VariantOf])
+		}
+	}
 	return payload.Frameworks, nil
+}
+
+// inherit fills the display and stats fields a variant leaves empty. Detect,
+// Interactive and PackageManager are not inherited: they describe how this
+// variant is created and recognized.
+func inherit(v, parent Framework) Framework {
+	fill := func(dst *string, src string) {
+		if *dst == "" {
+			*dst = src
+		}
+	}
+	fill(&v.Name, parent.Name)
+	fill(&v.Ecosystem, parent.Ecosystem)
+	fill(&v.Type, parent.Type)
+	fill(&v.Description, parent.Description)
+	fill(&v.NpmPackage, parent.NpmPackage)
+	fill(&v.PackagistPackage, parent.PackagistPackage)
+	fill(&v.GithubRepo, parent.GithubRepo)
+	if v.Tags == nil {
+		v.Tags = parent.Tags
+	}
+	return v
 }
 
 // DetectProjectFramework returns the framework of the project in dir for the
