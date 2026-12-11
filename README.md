@@ -43,6 +43,8 @@ Some frameworks (Next.js, the Laravel starter kit, SvelteKit, Astro, NestJS) the
 
 Laravel, Symfony (all variants), Next.js and Drupal can be created at any maintained release cycle, LTS ones marked, from [endoflife.date](https://endoflife.date): pick it with `←` `→` on the options step, or pass `kapi new --framework-version 7.4`. The default stays the latest.
 
+On the packages screen, a package whose newest release does not accept that framework version is marked ⚠ in the cart, with the newest release that fits (pick it with the version picker).
+
 ## Installation
 
 **Homebrew (macOS / Linux)**
