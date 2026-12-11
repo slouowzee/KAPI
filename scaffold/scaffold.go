@@ -454,57 +454,91 @@ func vanillaPhpSteps(targetDir, name string) []Step {
 	}
 }
 
-// InstallPlan returns the steps adding packages to an existing project.
-func InstallPlan(dir string, fw registry.Framework, pkgs []packages.Package, pm packagemanager.PM) []Step {
+// InstallPlan returns the steps changing the packages of an existing project:
+// removals first, then installs (new packages and version changes).
+func InstallPlan(dir string, fw registry.Framework, install, remove []packages.Package, pm packagemanager.PM) []Step {
 	if fw.Ecosystem == "js" && pm == packagemanager.None {
 		pm = packagemanager.NPM
 	}
-	return packageSteps(dir, fw, pkgs, pm)
+	var steps []Step
+	addRemove := func(argv []string, pkgs []packages.Package) {
+		if len(pkgs) == 0 {
+			return
+		}
+		for _, p := range pkgs {
+			argv = append(argv, p.Name)
+		}
+		steps = append(steps, Step{Label: strings.Join(argv, " "), StreamFn: streamCmdSlice(dir, argv)})
+	}
+	if fw.Ecosystem == "php" {
+		groups := byDev(remove)
+		addRemove([]string{"composer", "remove"}, groups[0])
+		addRemove([]string{"composer", "remove", "--dev"}, groups[1])
+	} else {
+		// NOTE: JS package managers remove from any section in one call.
+		addRemove(pm.RemoveArgs(), remove)
+	}
+	return append(steps, packageSteps(dir, fw, install, pm)...)
+}
+
+// byDev splits packages into regular and development dependencies.
+func byDev(pkgs []packages.Package) [2][]packages.Package {
+	var groups [2][]packages.Package
+	for _, p := range pkgs {
+		if p.Dev {
+			groups[1] = append(groups[1], p)
+		} else {
+			groups[0] = append(groups[0], p)
+		}
+	}
+	return groups
 }
 
 func packageSteps(targetDir string, fw registry.Framework, pkgs []packages.Package, pm packagemanager.PM) []Step {
-	if len(pkgs) == 0 {
-		return nil
-	}
-
-	names := make([]string, len(pkgs))
-	var frozenInfo []string
-	for i, p := range pkgs {
-		if p.PinnedVersion != "" {
-			if fw.Ecosystem == "php" {
-				names[i] = p.Name + ":" + p.PinnedVersion
-			} else {
-				names[i] = p.Name + "@" + p.PinnedVersion
-			}
-			frozenInfo = append(frozenInfo, fmt.Sprintf("  • %s frozen at %s", p.Name, p.PinnedVersion))
-		} else {
-			names[i] = p.Name
-		}
-	}
-
 	var steps []Step
+	var frozenInfo []string
+	for _, group := range byDev(pkgs) {
+		if len(group) == 0 {
+			continue
+		}
+		names := make([]string, len(group))
+		for i, p := range group {
+			if p.PinnedVersion != "" {
+				if fw.Ecosystem == "php" {
+					names[i] = p.Name + ":" + p.PinnedVersion
+				} else {
+					names[i] = p.Name + "@" + p.PinnedVersion
+				}
+				frozenInfo = append(frozenInfo, fmt.Sprintf("  • %s pinned to %s", p.Name, p.PinnedVersion))
+			} else {
+				names[i] = p.Name
+			}
+		}
 
-	if fw.Ecosystem == "php" {
-		args := append([]string{"require"}, names...)
-		steps = append(steps, Step{
-			Label:    "composer require " + strings.Join(names, " "),
-			StreamFn: streamCmdSlice(targetDir, append([]string{"composer"}, args...)),
-		})
-	} else {
-		argv := append(append([]string(nil), pm.InstallArgs()...), names...)
+		var argv []string
+		if fw.Ecosystem == "php" {
+			argv = []string{"composer", "require"}
+			if group[0].Dev {
+				argv = append(argv, "--dev")
+			}
+		} else {
+			argv = append([]string(nil), pm.InstallArgs()...)
+			if group[0].Dev {
+				argv = append(argv, "-D")
+			}
+		}
+		argv = append(argv, names...)
 		steps = append(steps, Step{
 			Label:    strings.Join(argv, " "),
 			StreamFn: streamCmdSlice(targetDir, argv),
 		})
 	}
 
-	if len(frozenInfo) > 0 {
-		for _, info := range frozenInfo {
-			steps = append(steps, Step{
-				Label: info,
-				Fn:    func() error { return nil },
-			})
-		}
+	for _, info := range frozenInfo {
+		steps = append(steps, Step{
+			Label: info,
+			Fn:    func() error { return nil },
+		})
 	}
 
 	return steps

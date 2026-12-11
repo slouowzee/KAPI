@@ -115,6 +115,19 @@ func (pm PM) InstallArgs() []string {
 	}
 }
 
+func (pm PM) RemoveArgs() []string {
+	switch pm {
+	case PNPM:
+		return []string{"pnpm", "remove"}
+	case Yarn:
+		return []string{"yarn", "remove"}
+	case Bun:
+		return []string{"bun", "remove"}
+	default:
+		return []string{"npm", "uninstall"}
+	}
+}
+
 func (pm PM) CIInstall() string {
 	switch pm {
 	case PNPM:

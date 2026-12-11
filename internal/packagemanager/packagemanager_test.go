@@ -136,6 +136,23 @@ func TestInstallArgs(t *testing.T) {
 	}
 }
 
+func TestRemoveArgs(t *testing.T) {
+	cases := []struct {
+		pm   PM
+		want []string
+	}{
+		{NPM, []string{"npm", "uninstall"}},
+		{PNPM, []string{"pnpm", "remove"}},
+		{Yarn, []string{"yarn", "remove"}},
+		{Bun, []string{"bun", "remove"}},
+	}
+	for _, c := range cases {
+		if got := c.pm.RemoveArgs(); !slices.Equal(got, c.want) {
+			t.Errorf("PM(%v).RemoveArgs() = %v, want %v", c.pm, got, c.want)
+		}
+	}
+}
+
 func TestCIInstall(t *testing.T) {
 	cases := []struct {
 		pm   PM

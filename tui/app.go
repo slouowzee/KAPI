@@ -712,15 +712,17 @@ func (a App) startBrowse(eco ecosystem.Ecosystem) (App, tea.Cmd) {
 	}
 	a.selectedFramework = fw
 	a.screen = ScreenPackages
-	a.packages = screens.NewPackages(a.width, a.height, fw, a.selectedDir).WithConfirmLabel("install")
+	a.packages = screens.NewPackages(a.width, a.height, fw, a.selectedDir).
+		WithConfirmLabel("apply").
+		WithInstalled(registry.ProjectDependencies(a.selectedDir, fw.Ecosystem))
 	return a, a.packages.Init()
 }
 
-// installBrowsedPackages installs the cart into the current project with the
-// package manager its lockfile points to.
+// installBrowsedPackages applies the confirmed changes to the current project
+// with the package manager its lockfile points to.
 func (a App) installBrowsedPackages() (App, tea.Cmd) {
-	cart := a.packages.SelectedPackages()
-	if len(cart) == 0 {
+	install, remove := a.packages.BrowseChanges()
+	if len(install) == 0 && len(remove) == 0 {
 		a.browseMode = false
 		a.screen = ScreenWelcome
 		return a, nil
@@ -734,7 +736,7 @@ func (a App) installBrowsedPackages() (App, tea.Cmd) {
 		a.packages = a.packages.WithStatus("Cannot install: " + issues[0].Message)
 		return a, nil
 	}
-	steps := scaffold.InstallPlan(a.selectedDir, a.selectedFramework, cart, pm)
+	steps := scaffold.InstallPlan(a.selectedDir, a.selectedFramework, install, remove, pm)
 	a.screen = ScreenExec
 	a.exec = screens.NewInstallExec(a.width, a.height, toExecSteps(steps))
 	return a, a.exec.Init()
