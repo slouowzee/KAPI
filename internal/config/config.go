@@ -138,11 +138,14 @@ type Config struct {
 // Preset is a saved set of wizard choices, replayed on any directory. What is
 // specific to one project (directory, repository name, remote URL) is left out.
 type Preset struct {
-	Framework      string          `json:"framework"`
-	Packages       []PresetPackage `json:"packages,omitempty"`
-	PackageManager string          `json:"package_manager,omitempty"`
-	Git            PresetGit       `json:"git"`
-	Extras         extras.Extras   `json:"extras"`
+	Framework string   `json:"framework"`
+	Options   []string `json:"options,omitempty"`
+	// FrameworkVersion is a release cycle ("7.4"); empty means the latest.
+	FrameworkVersion string          `json:"framework_version,omitempty"`
+	Packages         []PresetPackage `json:"packages,omitempty"`
+	PackageManager   string          `json:"package_manager,omitempty"`
+	Git              PresetGit       `json:"git"`
+	Extras           extras.Extras   `json:"extras"`
 }
 
 type PresetPackage struct {

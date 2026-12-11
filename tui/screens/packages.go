@@ -13,6 +13,7 @@ import (
 	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/internal/trends"
 	"github.com/slouowzee/kapi/tui/styles"
 )
 
@@ -45,13 +46,83 @@ type defaultsLoadedMsg struct {
 	results []packages.Package
 }
 
-func loadDefaultsCmd(frameworkID string, isPhp bool) tea.Cmd {
+func loadDefaultsCmd(fw registry.Framework, isPhp bool) tea.Cmd {
 	return func() tea.Msg {
-		names, ok := packages.DefaultsByFramework[frameworkID]
-		if !ok || len(names) == 0 {
+		names, ok := packages.DefaultsByFramework[fw.ID]
+		if !ok {
+			// NOTE: a variant without its own list shares its framework's.
+			names = packages.DefaultsByFramework[fw.VariantOf]
+		}
+		if len(names) == 0 {
 			return defaultsLoadedMsg{}
 		}
 		return defaultsLoadedMsg{results: packages.FetchDefaults(context.Background(), names, isPhp)}
+	}
+}
+
+type coreVersionsMsg struct {
+	versions map[string]string
+}
+
+// loadCoreVersionsCmd resolves the version the project gets of the packages
+// identifying its framework (laravel/framework → the latest 12.x), from the
+// release cycles picked on the Framework screen.
+func loadCoreVersionsCmd(fw registry.Framework) tea.Cmd {
+	return func() tea.Msg {
+		releases, err := trends.Releases(context.Background(), fw.EOLProduct)
+		if err != nil || len(releases) == 0 {
+			return coreVersionsMsg{}
+		}
+		version := releases[0].Latest
+		for _, r := range releases {
+			if r.Cycle == fw.Version {
+				version = r.Latest
+			}
+		}
+		// NOTE: a variant is identified by its framework's own package
+		// (API Platform's cycle is Symfony's, not api-platform/core's).
+		root := fw
+		if all, err := registry.Load(); err == nil && fw.VariantOf != "" {
+			for _, f := range all {
+				if f.ID == fw.VariantOf {
+					root = f
+				}
+			}
+		}
+		if len(root.Detect) == 0 {
+			return coreVersionsMsg{}
+		}
+		versions := map[string]string{}
+		for _, name := range strings.Split(root.Detect[0], "|") {
+			versions[name] = version
+			for _, related := range coreFamilies[name] {
+				versions[related] = version
+			}
+		}
+		return coreVersionsMsg{versions: versions}
+	}
+}
+
+// coreFamilies are the packages released in lockstep with a framework
+// package: libraries usually require those rather than the framework itself
+// (Filament requires illuminate/support). "illuminate/" covers the vendor;
+// Symfony is listed by name, its vendor also ships independently versioned
+// packages (polyfills, contracts, Flex).
+var coreFamilies = map[string][]string{
+	"laravel/framework":        {"illuminate/"},
+	"symfony/framework-bundle": {"symfony/http-kernel", "symfony/dependency-injection", "symfony/config", "symfony/http-foundation", "symfony/console"},
+}
+
+type compatMsg struct {
+	name   string
+	compat packages.Compat
+	err    error
+}
+
+func checkCompatCmd(name string, isPhp bool, core map[string]string) tea.Cmd {
+	return func() tea.Msg {
+		c, err := packages.CheckCompat(context.Background(), name, isPhp, core)
+		return compatMsg{name: name, compat: c, err: err}
 	}
 }
 
@@ -206,6 +277,63 @@ type PackagesModel struct {
 	// Note input
 	inputNote  bool
 	noteBuffer string
+
+	// noCompat turns the compatibility check off (browsing an existing
+	// project, whose framework version is not the latest one known).
+	// coreVersions are the framework packages and the versions the project
+	// gets; compat holds the result per cart package, compatPending the
+	// checks in flight.
+	noCompat      bool
+	coreVersions  map[string]string
+	compat        map[string]packages.Compat
+	compatPending map[string]bool
+}
+
+func (m PackagesModel) compatMark(name string) string {
+	if m.compatWarning(name) == "" {
+		return ""
+	}
+	return styles.SubtitleStyle.Render(" ⚠")
+}
+
+// WithoutCompatCheck disables the framework compatibility warnings.
+func (m PackagesModel) WithoutCompatCheck() PackagesModel {
+	m.noCompat = true
+	return m
+}
+
+// requestCartCompat checks the cart packages not checked yet, once the core
+// versions are known.
+func (m *PackagesModel) requestCartCompat() tea.Cmd {
+	if m.noCompat || len(m.coreVersions) == 0 {
+		return nil
+	}
+	if m.compatPending == nil {
+		m.compatPending = map[string]bool{}
+	}
+	var cmds []tea.Cmd
+	for _, p := range m.cart {
+		if m.compatPending[p.Name] {
+			continue
+		}
+		m.compatPending[p.Name] = true
+		cmds = append(cmds, checkCompatCmd(p.Name, m.isPhp, m.coreVersions))
+	}
+	return tea.Batch(cmds...)
+}
+
+// compatWarning describes why the focused package may not install, "" when
+// it is compatible or unchecked.
+func (m PackagesModel) compatWarning(name string) string {
+	c, ok := m.compat[name]
+	if !ok || c.OK {
+		return ""
+	}
+	msg := "⚠ latest needs " + c.Core + " " + c.Constraint
+	if c.Suggest != "" {
+		return msg + ", " + c.Suggest + " fits"
+	}
+	return msg + ", no release fits"
 }
 
 func NewPackages(width, height int, framework registry.Framework, targetDir string) PackagesModel {
@@ -322,7 +450,11 @@ func (m PackagesModel) getFilteredFrozen() []frozenViewEntry {
 }
 
 func (m PackagesModel) Init() tea.Cmd {
-	return tea.Batch(loadDefaultsCmd(m.framework.ID, m.isPhp), loadFavoritesCmd(m.framework.ID))
+	cmds := []tea.Cmd{loadDefaultsCmd(m.framework, m.isPhp), loadFavoritesCmd(m.framework.ID)}
+	if !m.noCompat && m.framework.EOLProduct != "" {
+		cmds = append(cmds, loadCoreVersionsCmd(m.framework))
+	}
+	return tea.Batch(cmds...)
 }
 
 // packageDescription returns the description to show in the detail panel,
@@ -531,10 +663,18 @@ func (m *PackagesModel) toggleFavorite(pkg packages.Package) tea.Cmd {
 
 func (m PackagesModel) Update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 	m, cmd := m.update(msg)
-	if starsCmd := m.requestFocusedStars(); starsCmd != nil {
-		return m, tea.Batch(cmd, starsCmd)
+	switch msg := msg.(type) {
+	case coreVersionsMsg:
+		m.coreVersions = msg.versions
+	case compatMsg:
+		if msg.err == nil {
+			if m.compat == nil {
+				m.compat = map[string]packages.Compat{}
+			}
+			m.compat[msg.name] = msg.compat
+		}
 	}
-	return m, cmd
+	return m, tea.Batch(cmd, m.requestFocusedStars(), m.requestCartCompat())
 }
 
 // focusedPackage returns the package shown in the detail panel.
@@ -1029,7 +1169,7 @@ func (m PackagesModel) View() string {
 
 	sb.WriteString("\n")
 	sb.WriteString(styles.TitleStyle.Render("  Additional packages") + "\n")
-	sb.WriteString(styles.DimStyle.Render("  "+m.framework.Name+"  ·  "+truncatePath(m.targetDir)) + "\n")
+	sb.WriteString(styles.DimStyle.Render("  "+m.framework.Label()+"  ·  "+truncatePath(m.targetDir)) + "\n")
 	sb.WriteString("\n")
 
 	listWidth, panelWidth := layoutWidths(m.width)
@@ -1416,9 +1556,9 @@ func (m PackagesModel) renderDetail(panelWidth int) string {
 				absIdx := windowStart + i
 				if m.inCartMode && absIdx == m.cartCursor {
 					cur := styles.CursorStyle.Render("❯")
-					fmt.Fprintf(&sb, "%s %s\n", cur, styles.SelectedStyle.Render("· "+p.Name))
+					fmt.Fprintf(&sb, "%s %s%s\n", cur, styles.SelectedStyle.Render("· "+p.Name), m.compatMark(p.Name))
 				} else {
-					sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + "\n")
+					sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + m.compatMark(p.Name) + "\n")
 				}
 			}
 			if windowEnd < total {
@@ -1449,6 +1589,9 @@ func (m PackagesModel) renderDetail(panelWidth int) string {
 		}
 		if isFrozen && fd.Note != "" {
 			sb.WriteString(styles.MutedStyle.Render("Note     ") + styles.DimStyle.Render(fd.Note) + "\n")
+		}
+		if w := m.compatWarning(pkg.Name); w != "" {
+			sb.WriteString(styles.SubtitleStyle.Render(w) + "\n")
 		}
 		if stars := m.stars[pkg.GithubRepo]; stars > 0 {
 			sb.WriteString(styles.MutedStyle.Render("Stars    ") + styles.SubtitleStyle.Render(formatNum(stars)) + "\n")
@@ -1495,9 +1638,9 @@ func (m PackagesModel) renderDetail(panelWidth int) string {
 			absIdx := windowStart + i
 			if m.inCartMode && absIdx == m.cartCursor {
 				cur := styles.CursorStyle.Render("❯")
-				fmt.Fprintf(&sb, "%s %s\n", cur, styles.SelectedStyle.Render("· "+p.Name))
+				fmt.Fprintf(&sb, "%s %s%s\n", cur, styles.SelectedStyle.Render("· "+p.Name), m.compatMark(p.Name))
 			} else {
-				sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + "\n")
+				sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + m.compatMark(p.Name) + "\n")
 			}
 		}
 		if windowEnd < total {

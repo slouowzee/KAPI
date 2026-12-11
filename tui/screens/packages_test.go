@@ -244,3 +244,28 @@ func TestPackages_ConfirmHint(t *testing.T) {
 		})
 	}
 }
+
+func TestPackages_CompatWarning(t *testing.T) {
+	fw := registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php", EOLProduct: "laravel", Version: "12"}
+	m := NewPackages(100, 40, fw, "/tmp/app")
+	m.cart = []packages.Package{{Name: "spatie/laravel-data"}}
+
+	m, cmd := m.Update(coreVersionsMsg{versions: map[string]string{"laravel/framework": "12.77.0"}})
+	if cmd == nil || !m.compatPending["spatie/laravel-data"] {
+		t.Fatal("known core versions must check the cart packages")
+	}
+	m, _ = m.Update(compatMsg{name: "spatie/laravel-data", compat: packages.Compat{Core: "laravel/framework", Constraint: "^13.0", Suggest: "3.9.0"}})
+	want := "⚠ latest needs laravel/framework ^13.0, 3.9.0 fits"
+	if got := m.compatWarning("spatie/laravel-data"); got != want {
+		t.Errorf("warning = %q, want %q", got, want)
+	}
+	if !strings.Contains(m.View(), "⚠") {
+		t.Error("the cart should mark the incompatible package")
+	}
+
+	off := NewPackages(100, 40, fw, "/tmp/app").WithoutCompatCheck()
+	off.cart = m.cart
+	if off, cmd = off.Update(coreVersionsMsg{versions: map[string]string{"laravel/framework": "12.77.0"}}); cmd != nil || len(off.compatPending) != 0 {
+		t.Error("browse mode must not check compatibility")
+	}
+}
