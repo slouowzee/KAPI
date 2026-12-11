@@ -319,3 +319,50 @@ func TestRecap_PreviewKeyTypesInPresetName(t *testing.T) {
 		t.Errorf("name = %q, preview shown = %v; p must be typed while naming", m.presetName, m.steps != nil)
 	}
 }
+
+func TestRecap_PreviewMarksInteractiveSteps(t *testing.T) {
+	tests := []struct {
+		name        string
+		fw          registry.Framework
+		interactive bool
+	}{
+		{"nextjs hands the terminal over", registry.Framework{ID: "nextjs", Name: "Next.js", Ecosystem: "js"}, true},
+		{"laravel streams its output", registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewRecap(80, 60, RecapSummary{Dir: "/tmp/x/app", Framework: tt.fw, PM: packagemanager.NPM})
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+			if got := strings.Contains(m.View(), "(interactive)"); got != tt.interactive {
+				t.Errorf("(interactive) shown = %v, want %v\n%s", got, tt.interactive, m.View())
+			}
+		})
+	}
+}
+
+func TestRecap_PreviewFitsHeight(t *testing.T) {
+	fw := registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php"}
+	git := GitConfig{InitLocal: true, InitialCommit: true}
+	tests := []struct {
+		height int
+		cut    bool
+	}{
+		{height: 18, cut: true},
+		{height: 60, cut: false},
+	}
+	for _, tt := range tests {
+		m := NewRecap(80, tt.height, RecapSummary{Dir: "/tmp/x/app", Framework: fw, GitCfg: git})
+		m, _ = m.Update(preflightDoneMsg{})
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+		view := m.View()
+		if lines := strings.Count(view, "\n"); lines > tt.height {
+			t.Errorf("height %d: view has %d lines\n%s", tt.height, lines, view)
+		}
+		if got := strings.Contains(view, " more"); got != tt.cut {
+			t.Errorf("height %d: \"… N more\" shown = %v, want %v\n%s", tt.height, got, tt.cut, view)
+		}
+		if !strings.Contains(view, "[p] preview") {
+			t.Errorf("height %d: the hints must stay visible", tt.height)
+		}
+	}
+}
