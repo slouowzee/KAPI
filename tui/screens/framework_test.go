@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -91,5 +92,87 @@ func TestRenderStats_ShowsLoadingUntilCached(t *testing.T) {
 	m, _ = m.Update(trendsLoadedMsg{frameworkID: "nextjs", stats: trends.Stats{Stars: 42, LatestVersion: "1.0.0"}})
 	if got := m.renderStats(); contains(got, "Loading stats") {
 		t.Errorf("renderStats() = %q, should no longer show the loading indicator", got)
+	}
+}
+
+func TestFramework_Variants(t *testing.T) {
+	fws := []registry.Framework{
+		{ID: "symfony", Name: "Symfony", Variant: "Web app", Ecosystem: "js"},
+		{ID: "symfony-skeleton", Name: "Symfony", Variant: "Minimal skeleton", VariantOf: "symfony", Ecosystem: "js"},
+		{ID: "api-platform", Name: "Symfony", Variant: "API Platform", VariantOf: "symfony", Ecosystem: "js"},
+		{ID: "slim", Name: "Slim", Ecosystem: "js"},
+	}
+	right := tea.KeyMsg{Type: tea.KeyRight}
+	left := tea.KeyMsg{Type: tea.KeyLeft}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	t.Run("only parents are listed", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		if len(m.visible) != 2 || m.visible[0].ID != "symfony" || m.visible[1].ID != "slim" {
+			t.Fatalf("visible = %v", m.visible)
+		}
+	})
+
+	t.Run("arrows cycle and enter picks the variant", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		m, _ = m.Update(right)
+		m, _ = m.Update(right)
+		m, _ = m.Update(right) // wraps back to the parent
+		m, _ = m.Update(left)  // wraps to the last variant
+		m, _ = m.Update(enter)
+		if !m.Done() || m.SelectedFramework().ID != "api-platform" {
+			t.Errorf("selected %q, want api-platform", m.SelectedFramework().ID)
+		}
+	})
+
+	t.Run("arrows do nothing without variants", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = m.Update(right)
+		m, _ = m.Update(enter)
+		if m.SelectedFramework().ID != "slim" {
+			t.Errorf("selected %q, want slim", m.SelectedFramework().ID)
+		}
+	})
+
+	t.Run("search matches a variant and picks it", func(t *testing.T) {
+		m := newLoadedFrameworkModel(fws...)
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("api")})
+		m, _ = m.Update(enter)
+		if m.SelectedFramework().ID != "api-platform" {
+			t.Errorf("selected %q, want api-platform", m.SelectedFramework().ID)
+		}
+	})
+}
+
+func TestFramework_Options(t *testing.T) {
+	next := registry.Framework{ID: "nextjs", Name: "Next.js", Ecosystem: "js", Options: []registry.Option{
+		{ID: "defaults", Label: "Defaults", Args: []string{"--yes"}},
+		{ID: "src-dir", Label: "src/", Args: []string{"--src-dir"}},
+	}}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	space := tea.KeyMsg{Type: tea.KeySpace}
+	down := tea.KeyMsg{Type: tea.KeyDown}
+
+	m := newLoadedFrameworkModel(next)
+	m, _ = m.Update(enter)
+	if m.Done() || !m.configuring {
+		t.Fatal("a framework with options must open its options step first")
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.configuring || m.IsBack() {
+		t.Fatal("esc leaves the options step for the list, not the screen")
+	}
+
+	m, _ = m.Update(enter)
+	m, _ = m.Update(down)
+	m, _ = m.Update(space)
+	m, _ = m.Update(enter)
+	got := m.SelectedFramework()
+	if !m.Done() || strings.Join(got.Chosen, ",") != "src-dir" || strings.Join(got.OptionArgs(), " ") != "--src-dir" {
+		t.Errorf("chosen = %v, args = %v", got.Chosen, got.OptionArgs())
+	}
+	if !strings.Contains(got.Label(), "(src/)") {
+		t.Errorf("Label() = %q should list the chosen options", got.Label())
 	}
 }

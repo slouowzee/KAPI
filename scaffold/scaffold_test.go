@@ -1057,3 +1057,32 @@ func TestFrameworkSteps_ViteLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestFrameworkSteps_PassChosenOptions(t *testing.T) {
+	frameworks, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range frameworks {
+		if len(f.Options) == 0 {
+			continue
+		}
+		for _, pm := range []packagemanager.PM{packagemanager.NPM, packagemanager.PNPM} {
+			var ids []string
+			for _, o := range f.Options {
+				ids = append(ids, o.ID)
+			}
+			if err := f.Choose(ids); err != nil {
+				t.Fatal(err)
+			}
+			steps := frameworkSteps("/tmp/x/app", f, pm)
+			label := stepLabels(steps)[0]
+			if !strings.Contains(label, strings.Join(f.OptionArgs(), " ")) {
+				t.Errorf("%s with %s: %q does not pass %v", f.ID, pm, label, f.OptionArgs())
+			}
+			if f.ID == "astro" && (pm == packagemanager.NPM) != strings.Contains(label, " -- ") {
+				t.Errorf("astro with %s: %q, only npm forwards flags after --", pm, label)
+			}
+		}
+	}
+}

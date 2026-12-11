@@ -205,3 +205,21 @@ func TestFromResolve_Extras(t *testing.T) {
 		t.Errorf("Summary() = %q, want the extras listed", summary)
 	}
 }
+
+func TestFromResolve_Options(t *testing.T) {
+	stubGit(t, false, "")
+	fw, err := Framework("nextjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.Choose([]string{"src-dir"}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Resolve(From(Selection{Framework: fw}), "/tmp/app")
+	if err != nil || strings.Join(s.Framework.Chosen, ",") != "src-dir" {
+		t.Errorf("chosen = %v (err %v), want src-dir", s.Framework.Chosen, err)
+	}
+	if _, err := Resolve(config.Preset{Framework: "nextjs", Options: []string{"gone"}}, "/tmp/app"); err == nil {
+		t.Error("a preset with an option the framework lost must fail")
+	}
+}

@@ -65,6 +65,7 @@ func ValidName(name string) bool { return nameRe.MatchString(name) }
 func From(s Selection) config.Preset {
 	p := config.Preset{
 		Framework: s.Framework.ID,
+		Options:   s.Framework.Chosen,
 		Extras:    s.Extras,
 		Git: config.PresetGit{
 			Init:          s.Git.InitLocal,
@@ -100,6 +101,9 @@ var detectGit = gitconfig.Detect
 func Resolve(p config.Preset, dir string) (Selection, error) {
 	fw, err := Framework(p.Framework)
 	if err != nil {
+		return Selection{}, err
+	}
+	if err := fw.Choose(p.Options); err != nil {
 		return Selection{}, err
 	}
 	s := Selection{Framework: fw, Extras: p.Extras}
@@ -180,7 +184,7 @@ func Summary(p config.Preset) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parts := []string{fw.Name, fmt.Sprintf("%d packages", len(p.Packages))}
+	parts := []string{fw.Label(), fmt.Sprintf("%d packages", len(p.Packages))}
 	if p.PackageManager != "" {
 		parts = append(parts, p.PackageManager)
 	}

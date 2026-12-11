@@ -178,7 +178,7 @@ func requiredTools(fw registry.Framework, gitCfg gitconfig.GitConfig, pm package
 		tools["php"] = struct{}{}
 		tools["composer"] = struct{}{}
 		switch fw.ID {
-		case "symfony":
+		case "symfony", "symfony-skeleton":
 			tools["symfony"] = struct{}{}
 		case "laravel-starter-kit":
 			tools["laravel"] = struct{}{}
