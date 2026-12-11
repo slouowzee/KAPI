@@ -139,6 +139,7 @@ type Config struct {
 // specific to one project (directory, repository name, remote URL) is left out.
 type Preset struct {
 	Framework      string          `json:"framework"`
+	Options        []string        `json:"options,omitempty"`
 	Packages       []PresetPackage `json:"packages,omitempty"`
 	PackageManager string          `json:"package_manager,omitempty"`
 	Git            PresetGit       `json:"git"`

@@ -39,6 +39,8 @@ Some initializers (create-next-app, the Laravel installer, create-tauri-app…) 
 
 Frameworks with several skeletons show a variant next to their name on the framework screen: pick it with `←` `→`. Searching a variant (`api`, `starter`) selects it.
 
+Some frameworks (Next.js, the Laravel starter kit, SvelteKit, Astro, NestJS) then offer creation options, such as `--src-dir` or Pest, passed to their initializer; with `kapi new`, use `--options src-dir,empty`.
+
 ## Installation
 
 **Homebrew (macOS / Linux)**

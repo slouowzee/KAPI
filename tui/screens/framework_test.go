@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -142,4 +143,36 @@ func TestFramework_Variants(t *testing.T) {
 			t.Errorf("selected %q, want api-platform", m.SelectedFramework().ID)
 		}
 	})
+}
+
+func TestFramework_Options(t *testing.T) {
+	next := registry.Framework{ID: "nextjs", Name: "Next.js", Ecosystem: "js", Options: []registry.Option{
+		{ID: "defaults", Label: "Defaults", Args: []string{"--yes"}},
+		{ID: "src-dir", Label: "src/", Args: []string{"--src-dir"}},
+	}}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	space := tea.KeyMsg{Type: tea.KeySpace}
+	down := tea.KeyMsg{Type: tea.KeyDown}
+
+	m := newLoadedFrameworkModel(next)
+	m, _ = m.Update(enter)
+	if m.Done() || !m.configuring {
+		t.Fatal("a framework with options must open its options step first")
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.configuring || m.IsBack() {
+		t.Fatal("esc leaves the options step for the list, not the screen")
+	}
+
+	m, _ = m.Update(enter)
+	m, _ = m.Update(down)
+	m, _ = m.Update(space)
+	m, _ = m.Update(enter)
+	got := m.SelectedFramework()
+	if !m.Done() || strings.Join(got.Chosen, ",") != "src-dir" || strings.Join(got.OptionArgs(), " ") != "--src-dir" {
+		t.Errorf("chosen = %v, args = %v", got.Chosen, got.OptionArgs())
+	}
+	if !strings.Contains(got.Label(), "(src/)") {
+		t.Errorf("Label() = %q should list the chosen options", got.Label())
+	}
 }

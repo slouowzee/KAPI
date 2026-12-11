@@ -39,6 +39,8 @@ Scaffolds a project without the wizard. Flags override the preset.
 
   --preset <name>        start from a saved preset (kapi preset lists them)
   --framework <id>       framework ID, e.g. nextjs, laravel
+  --options <list>       framework options, comma-separated, e.g. src-dir
+                         (or none)
   --pkg <name[@ver]>     add a package; repeat it or separate with commas
   --pm <name>            npm, pnpm, yarn or bun (JS only)
   --git                  initialize a git repository
@@ -155,6 +157,7 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 	license := fs.String("license", "", "")
 	updates := fs.String("updates", "", "")
 	extraFiles := fs.String("extras", "", "")
+	options := fs.String("options", "", "")
 	var yes bool
 	dryRun := fs.Bool("dry-run", false, "")
 	fs.BoolVar(&yes, "yes", false, "")
@@ -204,6 +207,13 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 		switch f.Name {
 		case "framework":
 			p.Framework = *framework
+		case "options":
+			p.Options = nil
+			for _, o := range strings.Split(*options, ",") {
+				if o = strings.TrimSpace(o); o != "" && o != "none" {
+					p.Options = append(p.Options, o)
+				}
+			}
 		case "pm":
 			if packagemanager.Parse(*pm) == packagemanager.None {
 				flagErr = fmt.Errorf("unknown package manager %q", *pm)

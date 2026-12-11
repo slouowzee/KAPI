@@ -67,6 +67,13 @@ type FrameworkModel struct {
 	selected registry.Framework
 	done     bool
 
+	// configuring is the options step of the picked framework (pending);
+	// picked marks the options toggled on.
+	configuring bool
+	pending     registry.Framework
+	optCursor   int
+	picked      map[string]bool
+
 	backPressed bool
 }
 
@@ -227,6 +234,10 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			}
 			break
 		}
+		if m.configuring {
+			m.updateOptions(msg)
+			break
+		}
 		switch msg.String() {
 		case "esc":
 			if m.query != "" {
@@ -237,6 +248,10 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			}
 		case "enter":
 			if fw, ok := m.currentFramework(); ok {
+				if len(fw.Options) > 0 {
+					m.configuring, m.pending, m.optCursor, m.picked = true, fw, 0, map[string]bool{}
+					break
+				}
 				m.selected = fw
 				m.done = true
 			}
@@ -267,6 +282,54 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m *FrameworkModel) updateOptions(msg tea.KeyMsg) {
+	opts := m.pending.Options
+	switch msg.String() {
+	case "esc":
+		m.configuring = false
+	case "up", "k":
+		if m.optCursor > 0 {
+			m.optCursor--
+		}
+	case "down", "j":
+		if m.optCursor < len(opts)-1 {
+			m.optCursor++
+		}
+	case " ":
+		id := opts[m.optCursor].ID
+		m.picked[id] = !m.picked[id]
+	case "enter":
+		fw := m.pending
+		fw.Chosen = nil
+		for _, o := range opts {
+			if m.picked[o.ID] {
+				fw.Chosen = append(fw.Chosen, o.ID)
+			}
+		}
+		m.selected, m.done, m.configuring = fw, true, false
+	}
+}
+
+func (m FrameworkModel) renderOptions() string {
+	var sb strings.Builder
+	sb.WriteString(styles.MutedStyle.Render(" Options passed to the initializer") + "\n\n")
+	for i, o := range m.pending.Options {
+		box := "[ ]"
+		if m.picked[o.ID] {
+			box = "[x]"
+		}
+		line := " " + box + " " + o.Label
+		args := styles.DimStyle.Render("  " + strings.Join(o.Args, " "))
+		if i == m.optCursor {
+			fmt.Fprintf(&sb, "%s%s%s\n", styles.CursorStyle.Render(" ❯❯"), styles.SelectedStyle.Render(line), args)
+		} else {
+			fmt.Fprintf(&sb, "    %s%s\n", styles.DimStyle.Render(line), args)
+		}
+	}
+	sb.WriteString("\n" + styles.DimStyle.Render(" Unchecked options are left to the initializer's own questions.") + "\n")
+	return sb.String()
 }
 
 func layoutWidths(totalWidth int) (listWidth, panelWidth int) {
@@ -309,6 +372,9 @@ func (m FrameworkModel) View() string {
 	boxHeight := 13
 
 	leftCol := m.renderList(listWidth)
+	if m.configuring {
+		leftCol = m.renderOptions()
+	}
 	rightCol := m.renderStats()
 
 	leftStyle := lipgloss.NewStyle().
@@ -337,6 +403,10 @@ func (m FrameworkModel) View() string {
 
 	sb.WriteString(box + "\n\n")
 
+	if m.configuring {
+		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [space] toggle   [↵] continue   [esc] back   [ctrl+c] quit") + "\n")
+		return sb.String()
+	}
 	hints := "  [↑↓] navigate   "
 	if fw, ok := m.currentFramework(); ok && fw.Variant != "" {
 		hints += "[←→] variant   "

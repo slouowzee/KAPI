@@ -206,6 +206,7 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	}
 	name := filepath.Base(targetDir)
 	parent := filepath.Dir(targetDir)
+	opts := fw.OptionArgs()
 
 	switch fw.ID {
 	case "laravel":
@@ -216,9 +217,10 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	case "laravel-starter-kit":
 		// NOTE: the Laravel installer asks for the starter kit (React, Vue,
 		// Svelte, Livewire), auth and testing choices, so it gets the terminal.
+		argv := append([]string{"laravel", "new", name}, opts...)
 		return []Step{{
-			Label: "laravel new " + name,
-			Cmd:   cmdSlice(parent, []string{"laravel", "new", name}),
+			Label: strings.Join(argv, " "),
+			Cmd:   cmdSlice(parent, argv),
 		}}
 	case "symfony":
 		return []Step{{
@@ -290,7 +292,7 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	case "nextjs":
 		// NOTE: the flag keeps the chosen package manager when the initializer
 		// is run through npx (e.g. Yarn 1 fallback).
-		return jsExecStep(parent, pm, "create-next-app@latest", name, "--use-"+pm.CacheKey())
+		return jsExecStep(parent, pm, "create-next-app@latest", append([]string{name, "--use-" + pm.CacheKey()}, opts...)...)
 	case "nuxt":
 		return jsExecStep(parent, pm, "nuxi@latest", "init", name)
 	case "remix":
@@ -302,11 +304,11 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	case "tanstack-start":
 		return jsExecStep(parent, pm, "create-tsrouter-app@latest", name, "--framework", "react", "--add-ons", "start")
 	case "astro":
-		return jsCreateStep(parent, pm, "astro@latest", name)
+		return jsCreateStep(parent, pm, "astro@latest", createArgs(pm, name, opts...)...)
 	case "gatsby":
 		return jsExecStep(parent, pm, "gatsby", "new", name)
 	case "sveltekit":
-		return jsExecStep(parent, pm, "sv", "create", name)
+		return jsExecStep(parent, pm, "sv", append([]string{"create", name}, opts...)...)
 	case "analog":
 		return jsExecStep(parent, pm, "create-nx-workspace@latest", name, "--preset=@analogjs/platform")
 	case "hono":
@@ -335,7 +337,7 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	case "fastify":
 		return jsCreateStreamStep(parent, pm, "fastify@latest", name)
 	case "nestjs":
-		return jsExecStreamStep(parent, pm, "@nestjs/cli@latest", "new", name, "--package-manager", pm.String())
+		return jsExecStreamStep(parent, pm, "@nestjs/cli@latest", append([]string{"new", name, "--package-manager", pm.String()}, opts...)...)
 	case "expo":
 		return jsExecStreamStep(parent, pm, "create-expo-app@latest", name)
 	case "elysia":
@@ -358,16 +360,21 @@ func mkdirStep(dir string) Step {
 	}
 }
 
-// viteArgs builds create-vite arguments. Only npm needs the extra `--` to
-// forward flags; other package managers would pass it through and make
-// create-vite ignore the template.
+// viteArgs builds create-vite arguments.
 func viteArgs(pm packagemanager.PM, name, template string) []string {
+	// NOTE: streamed steps have no stdin, so prompts must be disabled.
+	return createArgs(pm, name, "--template", template, "--no-interactive")
+}
+
+// createArgs builds the arguments of a `<pm> create` initializer. Only npm
+// needs the extra `--` to forward flags; other package managers would pass
+// it through and make the initializer ignore them.
+func createArgs(pm packagemanager.PM, name string, flags ...string) []string {
 	args := []string{name}
-	if pm == packagemanager.NPM || pm == packagemanager.None {
+	if len(flags) > 0 && (pm == packagemanager.NPM || pm == packagemanager.None) {
 		args = append(args, "--")
 	}
-	// NOTE: streamed steps have no stdin, so prompts must be disabled.
-	return append(args, "--template", template, "--no-interactive")
+	return append(args, flags...)
 }
 
 func jsExecStep(dir string, pm packagemanager.PM, pkg string, extra ...string) []Step {

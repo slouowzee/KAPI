@@ -3,8 +3,10 @@ package registry
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -35,14 +37,75 @@ type Framework struct {
 	VariantOf string `json:"variant_of,omitempty"`
 	// Variant labels the entry among its framework's variants ("TypeScript").
 	Variant string `json:"variant,omitempty"`
+	// Options are creation toggles passed to the initializer; they are not
+	// inherited, each variant has its own initializer.
+	Options []Option `json:"options,omitempty"`
+
+	// Chosen lists the IDs of the options picked for this project; it is a
+	// selection, not registry data.
+	Chosen []string `json:"-"`
 }
 
-// Label is the framework name with its variant, for summaries.
+// Option is a creation toggle: its Args are appended to the initializer's
+// command line when it is chosen.
+type Option struct {
+	ID    string   `json:"id"`
+	Label string   `json:"label"`
+	Args  []string `json:"args"`
+}
+
+// Label is the framework name with its variant and chosen options, for
+// summaries.
 func (f Framework) Label() string {
-	if f.Variant == "" {
-		return f.Name
+	label := f.Name
+	if f.Variant != "" {
+		label += " · " + f.Variant
 	}
-	return f.Name + " · " + f.Variant
+	var opts []string
+	for _, o := range f.chosenOptions() {
+		opts = append(opts, o.Label)
+	}
+	if len(opts) > 0 {
+		label += " (" + strings.Join(opts, ", ") + ")"
+	}
+	return label
+}
+
+// OptionArgs returns the arguments of the chosen options, in registry order.
+func (f Framework) OptionArgs() []string {
+	var args []string
+	for _, o := range f.chosenOptions() {
+		args = append(args, o.Args...)
+	}
+	return args
+}
+
+func (f Framework) chosenOptions() []Option {
+	var out []Option
+	for _, o := range f.Options {
+		if slices.Contains(f.Chosen, o.ID) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// Choose sets the chosen options, rejecting IDs the framework does not have.
+func (f *Framework) Choose(ids []string) error {
+	for _, id := range ids {
+		if !slices.ContainsFunc(f.Options, func(o Option) bool { return o.ID == id }) {
+			var known []string
+			for _, o := range f.Options {
+				known = append(known, o.ID)
+			}
+			if len(known) == 0 {
+				return fmt.Errorf("%s has no options", f.ID)
+			}
+			return fmt.Errorf("unknown option %q for %s: use %s", id, f.ID, strings.Join(known, ", "))
+		}
+	}
+	f.Chosen = ids
+	return nil
 }
 
 // Variants returns the parent framework followed by its variants, in
