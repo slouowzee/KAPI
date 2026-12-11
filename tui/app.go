@@ -705,11 +705,7 @@ func (a App) FinalDir() string { return a.cdDir }
 func (a App) ConfigError() error { return a.configErr }
 
 func (a App) startBrowse(eco ecosystem.Ecosystem) (App, tea.Cmd) {
-	fw := browseFallbackFramework(eco)
-	// NOTE: using the real framework keeps its favorites and suggestions.
-	if detected, ok := registry.DetectProjectFramework(a.selectedDir, fw.Ecosystem); ok {
-		fw = detected
-	}
+	fw := screens.ProjectFramework(a.selectedDir, eco)
 	a.selectedFramework = fw
 	a.screen = ScreenPackages
 	a.packages = screens.NewPackages(a.width, a.height, fw, a.selectedDir).WithConfirmLabel("install")
@@ -749,15 +745,4 @@ func toExecSteps(steps []scaffold.Step) []screens.ExecStep {
 		execSteps[i] = screens.ExecStep{Label: s.Label, Cmd: s.Cmd, Fn: s.Fn, StreamFn: s.StreamFn}
 	}
 	return execSteps
-}
-
-func browseFallbackFramework(eco ecosystem.Ecosystem) registry.Framework {
-	switch eco {
-	case ecosystem.ECOSYSTEM_PHP:
-		return registry.Framework{ID: "vanilla-php", Name: "PHP project", Ecosystem: "php"}
-	case ecosystem.ECOSYSTEM_JS, ecosystem.ECOSYSTEM_BOTH:
-		return registry.Framework{ID: "vanilla-vite", Name: "JS project", Ecosystem: "js"}
-	default:
-		return registry.Framework{ID: "vanilla-vite", Name: "project", Ecosystem: "js"}
-	}
 }

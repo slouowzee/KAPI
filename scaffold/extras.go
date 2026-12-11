@@ -40,7 +40,9 @@ var (
 
 const extrasTimeout = 15 * time.Second
 
-func extraSteps(targetDir string, fw registry.Framework, pm packagemanager.PM, gitCfg gitconfig.GitConfig, ex extras.Extras) []Step {
+// ExtraSteps writes the extra files ex into targetDir, a new project or an
+// existing one.
+func ExtraSteps(targetDir string, fw registry.Framework, pm packagemanager.PM, gitCfg gitconfig.GitConfig, ex extras.Extras) []Step {
 	var steps []Step
 	add := func(label string, fn func(ctx context.Context) error) {
 		steps = append(steps, Step{Label: label, Fn: func() error {
@@ -189,7 +191,11 @@ func readme(name string, fw registry.Framework, pm packagemanager.PM) string {
 		}
 		commands = pm.String() + " install\n" + pm.String() + " run dev"
 	}
-	return fmt.Sprintf("# %s\n\nBuilt with %s.\n\n## Getting started\n\n```bash\n%s\n```\n", name, fw.Name, commands)
+	built := ""
+	if fw.Name != "" {
+		built = "Built with " + fw.Name + ".\n\n"
+	}
+	return fmt.Sprintf("# %s\n\n%s## Getting started\n\n```bash\n%s\n```\n", name, built, commands)
 }
 
 func gitattributes(fw registry.Framework) string {

@@ -56,7 +56,7 @@ func TestExtraSteps_AllFiles(t *testing.T) {
 		License: extras.LICENSE_MIT, Updates: extras.UPDATES_DEPENDABOT,
 		Readme: true, Gitattributes: true, Nvmrc: true, Security: true, CodeOfConduct: true, Codeowners: true, ReleasePlease: true,
 	}
-	runExtraSteps(t, extraSteps(dir, jsfw("nextjs"), packagemanager.PNPM, gitconfig.GitConfig{CI: "github"}, all))
+	runExtraSteps(t, ExtraSteps(dir, jsfw("nextjs"), packagemanager.PNPM, gitconfig.GitConfig{CI: "github"}, all))
 
 	year := strconv.Itoa(time.Now().Year())
 	checks := map[string][]string{
@@ -84,7 +84,7 @@ func TestExtraSteps_PHP(t *testing.T) {
 	stubExtrasEnv(t, "", errors.New("no token"), nil)
 	dir := t.TempDir()
 	ex := extras.Extras{License: extras.LICENSE_APACHE, Updates: extras.UPDATES_DEPENDABOT, Gitattributes: true, Nvmrc: true, Codeowners: true, ReleasePlease: true}
-	steps := extraSteps(dir, registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php"}, packagemanager.None, gitconfig.GitConfig{CI: "gitlab"}, ex)
+	steps := ExtraSteps(dir, registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php"}, packagemanager.None, gitconfig.GitConfig{CI: "gitlab"}, ex)
 	if hasLabel(steps, "write .nvmrc") {
 		t.Error("no .nvmrc for a PHP project")
 	}
@@ -115,7 +115,7 @@ func TestExtraSteps_KeepsExistingFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runExtraSteps(t, extraSteps(dir, jsfw("nextjs"), packagemanager.NPM, gitconfig.GitConfig{}, extras.Extras{Readme: true, Gitattributes: true}))
+	runExtraSteps(t, ExtraSteps(dir, jsfw("nextjs"), packagemanager.NPM, gitconfig.GitConfig{}, extras.Extras{Readme: true, Gitattributes: true}))
 	for _, f := range []string{"README.md", ".gitattributes"} {
 		if got := readFile(t, dir, f); got != "framework" {
 			t.Errorf("%s = %q, want the framework's file kept", f, got)
@@ -126,7 +126,7 @@ func TestExtraSteps_KeepsExistingFiles(t *testing.T) {
 func TestExtraSteps_Updates(t *testing.T) {
 	stubExtrasEnv(t, "", nil, nil)
 	dir := t.TempDir()
-	runExtraSteps(t, extraSteps(dir, jsfw("nextjs"), packagemanager.Bun, gitconfig.GitConfig{}, extras.Extras{Updates: extras.UPDATES_RENOVATE}))
+	runExtraSteps(t, ExtraSteps(dir, jsfw("nextjs"), packagemanager.Bun, gitconfig.GitConfig{}, extras.Extras{Updates: extras.UPDATES_RENOVATE}))
 	if got := readFile(t, dir, "renovate.json"); !strings.Contains(got, "config:recommended") {
 		t.Errorf("renovate.json = %q", got)
 	}
@@ -138,7 +138,7 @@ func TestExtraSteps_Updates(t *testing.T) {
 func TestExtraSteps_LicenseErrorFails(t *testing.T) {
 	stubExtrasEnv(t, "", nil, nil)
 	fetchLicense = func(context.Context, string) (string, error) { return "", errors.New("offline") }
-	steps := extraSteps(t.TempDir(), jsfw("nextjs"), packagemanager.NPM, gitconfig.GitConfig{}, extras.Extras{License: extras.LICENSE_MIT})
+	steps := ExtraSteps(t.TempDir(), jsfw("nextjs"), packagemanager.NPM, gitconfig.GitConfig{}, extras.Extras{License: extras.LICENSE_MIT})
 	if err := steps[0].Fn(); err == nil {
 		t.Error("a license that cannot be fetched must fail the step")
 	}
@@ -175,12 +175,12 @@ func TestExtraSteps_DockerAndDevcontainer(t *testing.T) {
 	stubExtrasEnv(t, "", nil, nil)
 	dir := t.TempDir()
 	ex := extras.Extras{Docker: true, Devcontainer: true}
-	runExtraSteps(t, extraSteps(dir, jsfw("nuxt"), packagemanager.NPM, gitconfig.GitConfig{}, ex))
+	runExtraSteps(t, ExtraSteps(dir, jsfw("nuxt"), packagemanager.NPM, gitconfig.GitConfig{}, ex))
 	for _, f := range []string{"Dockerfile", "compose.yaml", ".dockerignore", ".devcontainer/devcontainer.json"} {
 		readFile(t, dir, f)
 	}
 
-	steps := extraSteps(t.TempDir(), jsfw("electron"), packagemanager.NPM, gitconfig.GitConfig{}, ex)
+	steps := ExtraSteps(t.TempDir(), jsfw("electron"), packagemanager.NPM, gitconfig.GitConfig{}, ex)
 	if hasLabel(steps, "write Dockerfile") || !hasLabel(steps, "write .devcontainer") {
 		t.Errorf("electron steps = %v, want the devcontainer only", stepLabels(steps))
 	}

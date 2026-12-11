@@ -24,6 +24,9 @@ type ExtrasModel struct {
 	files  []extras.File
 	ex     extras.Extras
 	cursor int
+	// existing maps an extra to its files already in the project; set when
+	// the files go into an existing project instead of a new one.
+	existing map[string][]string
 
 	done        bool
 	backPressed bool
@@ -40,6 +43,12 @@ func NewExtras(width, height int, fw registry.Framework, ex extras.Extras) Extra
 		}
 		m.files = append(m.files, f)
 	}
+	return m
+}
+
+// WithExisting marks the extras whose files already exist in the project.
+func (m ExtrasModel) WithExisting(existing map[string][]string) ExtrasModel {
+	m.existing = existing
 	return m
 }
 
@@ -113,9 +122,13 @@ func (m ExtrasModel) View() string {
 	var sb strings.Builder
 	sb.WriteString("\n")
 	sb.WriteString(styles.TitleStyle.Render("  Extra files") + "\n")
-	sb.WriteString(styles.DimStyle.Render("  Optional files written before the initial commit.") + "\n\n")
+	if m.existing != nil {
+		sb.WriteString(styles.DimStyle.Render("  Files added to the current project; \"exists\" marks the ones already there.") + "\n\n")
+	} else {
+		sb.WriteString(styles.DimStyle.Render("  Optional files written before the initial commit.") + "\n\n")
+	}
 
-	choiceRow := func(row int, label string, choices []string, current string, name func(string) string) {
+	choiceRow := func(row int, key, label string, choices []string, current string, name func(string) string) {
 		var opts []string
 		for _, c := range choices {
 			switch {
@@ -127,10 +140,10 @@ func (m ExtrasModel) View() string {
 				opts = append(opts, styles.DimStyle.Render(name(c)))
 			}
 		}
-		sb.WriteString(m.prefix(row, fmt.Sprintf("%-14s", label)) + strings.Join(opts, styles.DimStyle.Render("  ·  ")) + "\n")
+		sb.WriteString(m.prefix(row, fmt.Sprintf("%-14s", label)) + strings.Join(opts, styles.DimStyle.Render("  ·  ")) + m.existsTag(key) + "\n")
 	}
-	choiceRow(extrasRowLicense, "License", extras.Licenses, m.ex.License, extras.LicenseLabel)
-	choiceRow(extrasRowUpdates, "Dep. updates", extras.Updates, m.ex.Updates, extras.UpdatesLabel)
+	choiceRow(extrasRowLicense, "license", "License", extras.Licenses, m.ex.License, extras.LicenseLabel)
+	choiceRow(extrasRowUpdates, "updates", "Dep. updates", extras.Updates, m.ex.Updates, extras.UpdatesLabel)
 	sb.WriteString("\n")
 
 	for i, f := range m.files {
@@ -139,7 +152,7 @@ func (m ExtrasModel) View() string {
 		if *f.Field(&m.ex) {
 			box = styles.SuccessStyle.Render("[✓]")
 		}
-		sb.WriteString(m.prefix(row, box+" ") + m.label(row, f.Label) + "\n")
+		sb.WriteString(m.prefix(row, box+" ") + m.label(row, f.Label) + m.existsTag(f.Name) + "\n")
 	}
 
 	sb.WriteString("\n")
@@ -152,6 +165,13 @@ func (m ExtrasModel) prefix(row int, text string) string {
 		return styles.CursorStyle.Render("  ❯❯") + " " + styles.SelectedStyle.Render(text)
 	}
 	return "      " + styles.MutedStyle.Render(text)
+}
+
+func (m ExtrasModel) existsTag(name string) string {
+	if len(m.existing[name]) == 0 {
+		return ""
+	}
+	return styles.SubtitleStyle.Render("  exists")
 }
 
 func (m ExtrasModel) label(row int, text string) string {
