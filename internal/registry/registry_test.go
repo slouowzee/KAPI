@@ -3,6 +3,7 @@ package registry
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -122,5 +123,68 @@ func TestDetectProjectFramework(t *testing.T) {
 				t.Errorf("DetectProjectFramework = (%q, %v), want (%q, %v)", fw.ID, found, tt.wantID, tt.wantFound)
 			}
 		})
+	}
+}
+
+func TestProjectDependencies(t *testing.T) {
+	tests := []struct {
+		name  string
+		eco   string
+		files map[string]string
+		want  []Dependency
+	}{
+		{
+			name: "npm with installed versions",
+			eco:  "js",
+			files: map[string]string{
+				"package.json":                        `{"dependencies":{"react":"^19.0.0","@scope/ui":"1"},"devDependencies":{"vite":"^6.0.0"}}`,
+				"node_modules/react/package.json":     `{"version":"19.1.0"}`,
+				"node_modules/@scope/ui/package.json": `{"version":"1.2.3"}`,
+			},
+			want: []Dependency{
+				{Name: "@scope/ui", Constraint: "1", Version: "1.2.3"},
+				{Name: "react", Constraint: "^19.0.0", Version: "19.1.0"},
+				{Name: "vite", Constraint: "^6.0.0", Dev: true},
+			},
+		},
+		{
+			name: "composer skips platform requirements",
+			eco:  "php",
+			files: map[string]string{
+				"composer.json": `{"require":{"php":"^8.2","ext-json":"*","lib-icu":"*","composer-plugin-api":"^2","laravel/framework":"^12.0"},"require-dev":{"pestphp/pest":"^3.0"}}`,
+				"composer.lock": `{"packages":[{"name":"laravel/framework","version":"v12.1.0"}],"packages-dev":[{"name":"pestphp/pest","version":"v3.2.0"}]}`,
+			},
+			want: []Dependency{
+				{Name: "laravel/framework", Constraint: "^12.0", Version: "v12.1.0"},
+				{Name: "pestphp/pest", Constraint: "^3.0", Version: "v3.2.0", Dev: true},
+			},
+		},
+		{name: "no manifest", eco: "js", files: map[string]string{}, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, content := range tt.files {
+				path := filepath.Join(dir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := ProjectDependencies(dir, tt.eco); !slices.Equal(got, tt.want) {
+				t.Errorf("ProjectDependencies = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFramework_Identifies(t *testing.T) {
+	fw := Framework{Detect: []string{"react", "vite|rolldown-vite"}}
+	for name, want := range map[string]bool{"react": true, "vite": true, "rolldown-vite": true, "zod": false} {
+		if got := fw.Identifies(name); got != want {
+			t.Errorf("Identifies(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -96,7 +97,30 @@ func matchesAll(detect []string, deps map[string]struct{}) bool {
 	return true
 }
 
-func projectDependencies(dir, ecosystem string) map[string]struct{} {
+// Dependency is a direct dependency declared in a project manifest.
+type Dependency struct {
+	Name       string
+	Constraint string
+	// Version is the installed version when cheaply known (node_modules or
+	// composer.lock), otherwise empty.
+	Version string
+	Dev     bool
+}
+
+// Identifies reports whether name is one of the dependencies that identify
+// the framework (its Detect rules).
+func (fw Framework) Identifies(name string) bool {
+	for _, rule := range fw.Detect {
+		if slices.Contains(strings.Split(rule, "|"), name) {
+			return true
+		}
+	}
+	return false
+}
+
+// ProjectDependencies returns the direct dependencies of the project in dir,
+// sorted by name. Composer platform requirements (php, ext-*…) are skipped.
+func ProjectDependencies(dir, ecosystem string) []Dependency {
 	file, sections := "package.json", []string{"dependencies", "devDependencies"}
 	if ecosystem == "php" {
 		file, sections = "composer.json", []string{"require", "require-dev"}
@@ -109,15 +133,78 @@ func projectDependencies(dir, ecosystem string) map[string]struct{} {
 	if json.Unmarshal(data, &manifest) != nil {
 		return nil
 	}
-	deps := make(map[string]struct{})
-	for _, section := range sections {
+	var locked map[string]string
+	if ecosystem == "php" {
+		locked = composerLockVersions(dir)
+	}
+	var deps []Dependency
+	for i, section := range sections {
 		var names map[string]json.RawMessage
 		if json.Unmarshal(manifest[section], &names) != nil {
 			continue
 		}
-		for name := range names {
-			deps[name] = struct{}{}
+		for name, raw := range names {
+			if ecosystem == "php" && isPlatformPackage(name) {
+				continue
+			}
+			var constraint string
+			_ = json.Unmarshal(raw, &constraint)
+			version := locked[name]
+			if ecosystem != "php" {
+				version = nodeModulesVersion(dir, name)
+			}
+			deps = append(deps, Dependency{Name: name, Constraint: constraint, Version: version, Dev: i == 1})
 		}
+	}
+	slices.SortFunc(deps, func(a, b Dependency) int { return strings.Compare(a.Name, b.Name) })
+	return deps
+}
+
+func isPlatformPackage(name string) bool {
+	return name == "php" || name == "composer-plugin-api" || strings.HasPrefix(name, "ext-") || strings.HasPrefix(name, "lib-")
+}
+
+// nodeModulesVersion reads the installed version from node_modules, which
+// works whatever the package manager (Yarn PnP excepted).
+func nodeModulesVersion(dir, name string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "node_modules", filepath.FromSlash(name), "package.json"))
+	if err != nil {
+		return ""
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	_ = json.Unmarshal(data, &pkg)
+	return pkg.Version
+}
+
+func composerLockVersions(dir string) map[string]string {
+	data, err := os.ReadFile(filepath.Join(dir, "composer.lock"))
+	if err != nil {
+		return nil
+	}
+	type lockPackage struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	var lock struct {
+		Packages    []lockPackage `json:"packages"`
+		PackagesDev []lockPackage `json:"packages-dev"`
+	}
+	if json.Unmarshal(data, &lock) != nil {
+		return nil
+	}
+	versions := make(map[string]string)
+	for _, p := range append(lock.Packages, lock.PackagesDev...) {
+		versions[p.Name] = p.Version
+	}
+	return versions
+}
+
+func projectDependencies(dir, ecosystem string) map[string]struct{} {
+	deps := make(map[string]struct{})
+	for _, d := range ProjectDependencies(dir, ecosystem) {
+		deps[d.Name] = struct{}{}
 	}
 	return deps
 }

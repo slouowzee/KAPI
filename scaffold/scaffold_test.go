@@ -817,21 +817,48 @@ func TestLineWriter(t *testing.T) {
 }
 
 func TestInstallPlan(t *testing.T) {
+	pint := []packages.Package{{Name: "laravel/pint"}}
 	tests := []struct {
-		name string
-		fw   registry.Framework
-		pm   packagemanager.PM
-		want string
+		name    string
+		fw      registry.Framework
+		pm      packagemanager.PM
+		install []packages.Package
+		remove  []packages.Package
+		want    []string
 	}{
-		{name: "composer project", fw: fw("vanilla-php"), pm: packagemanager.None, want: "composer require laravel/pint"},
-		{name: "js without pm uses npm", fw: jsfw("vanilla-vite"), pm: packagemanager.None, want: "npm install laravel/pint"},
-		{name: "js with detected pm", fw: jsfw("vanilla-vite"), pm: packagemanager.Bun, want: "bun add laravel/pint"},
+		{name: "composer project", fw: fw("vanilla-php"), install: pint, want: []string{"composer require laravel/pint"}},
+		{name: "js without pm uses npm", fw: jsfw("vanilla-vite"), install: pint, want: []string{"npm install laravel/pint"}},
+		{name: "js with detected pm", fw: jsfw("vanilla-vite"), pm: packagemanager.Bun, install: pint, want: []string{"bun add laravel/pint"}},
+		{name: "nothing to do", fw: jsfw("vanilla-vite"), pm: packagemanager.NPM, want: nil},
+		{
+			name: "js removals first then installs split by dev", fw: jsfw("vanilla-vite"), pm: packagemanager.PNPM,
+			install: []packages.Package{{Name: "zod"}, {Name: "vitest", PinnedVersion: "3.0.0", Dev: true}, {Name: "react", PinnedVersion: "19.0.0"}},
+			remove:  []packages.Package{{Name: "lodash"}, {Name: "eslint", Dev: true}},
+			want: []string{
+				"pnpm remove lodash eslint",
+				"pnpm add zod react@19.0.0",
+				"pnpm add -D vitest@3.0.0",
+				"  • react frozen at 19.0.0",
+				"  • vitest frozen at 3.0.0",
+			},
+		},
+		{
+			name: "composer removals and dev requires", fw: fw("laravel"),
+			install: []packages.Package{{Name: "pestphp/pest", PinnedVersion: "^3.0", Dev: true}},
+			remove:  []packages.Package{{Name: "laravel/sanctum"}, {Name: "phpunit/phpunit", Dev: true}},
+			want: []string{
+				"composer remove laravel/sanctum",
+				"composer remove --dev phpunit/phpunit",
+				"composer require --dev pestphp/pest:^3.0",
+				"  • pestphp/pest frozen at ^3.0",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			steps := InstallPlan("/tmp/app", tt.fw, []packages.Package{{Name: "laravel/pint"}}, tt.pm)
-			if len(steps) != 1 || steps[0].Label != tt.want {
-				t.Errorf("steps = %v, want [%q]", stepLabels(steps), tt.want)
+			steps := InstallPlan("/tmp/app", tt.fw, tt.install, tt.remove, tt.pm)
+			if got := stepLabels(steps); !slices.Equal(got, tt.want) {
+				t.Errorf("steps = %q, want %q", got, tt.want)
 			}
 		})
 	}

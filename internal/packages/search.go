@@ -61,7 +61,9 @@ type Package struct {
 	// packages weigh megabytes, so they are fetched on demand.
 	Versions      []string
 	PinnedVersion string
-	Weekly        int64
+	// Dev installs the package as a development dependency.
+	Dev    bool
+	Weekly int64
 	// Stars is filled on demand through Stars to stay within GitHub rate limits.
 	Stars      int64
 	GithubRepo string
