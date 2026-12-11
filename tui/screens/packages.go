@@ -938,7 +938,8 @@ func (m PackagesModel) update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 				m.selectVersion = false
 				m.versionList = nil
 				m.freezeTargetName = ""
-				if d, _ := m.installedDep(name); ver == d.Version {
+				// NOTE: lockfiles and registries disagree on the "v" prefix.
+				if d, _ := m.installedDep(name); strings.TrimPrefix(ver, "v") == strings.TrimPrefix(d.Version, "v") {
 					delete(m.versionPicks, name)
 					m.freezeStatus = name + " stays at " + ver
 				} else {

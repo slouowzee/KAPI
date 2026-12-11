@@ -838,8 +838,8 @@ func TestInstallPlan(t *testing.T) {
 				"pnpm remove lodash eslint",
 				"pnpm add zod react@19.0.0",
 				"pnpm add -D vitest@3.0.0",
-				"  • react frozen at 19.0.0",
-				"  • vitest frozen at 3.0.0",
+				"  • react pinned to 19.0.0",
+				"  • vitest pinned to 3.0.0",
 			},
 		},
 		{
@@ -850,7 +850,7 @@ func TestInstallPlan(t *testing.T) {
 				"composer remove laravel/sanctum",
 				"composer remove --dev phpunit/phpunit",
 				"composer require --dev pestphp/pest:^3.0",
-				"  • pestphp/pest frozen at ^3.0",
+				"  • pestphp/pest pinned to ^3.0",
 			},
 		},
 	}

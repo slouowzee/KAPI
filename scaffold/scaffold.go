@@ -509,7 +509,7 @@ func packageSteps(targetDir string, fw registry.Framework, pkgs []packages.Packa
 				} else {
 					names[i] = p.Name + "@" + p.PinnedVersion
 				}
-				frozenInfo = append(frozenInfo, fmt.Sprintf("  • %s frozen at %s", p.Name, p.PinnedVersion))
+				frozenInfo = append(frozenInfo, fmt.Sprintf("  • %s pinned to %s", p.Name, p.PinnedVersion))
 			} else {
 				names[i] = p.Name
 			}
