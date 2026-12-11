@@ -1057,3 +1057,65 @@ func TestFrameworkSteps_ViteLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestFrameworkSteps_PassChosenOptions(t *testing.T) {
+	frameworks, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range frameworks {
+		if len(f.Options) == 0 {
+			continue
+		}
+		for _, pm := range []packagemanager.PM{packagemanager.NPM, packagemanager.PNPM} {
+			var ids []string
+			for _, o := range f.Options {
+				ids = append(ids, o.ID)
+			}
+			if err := f.Choose(ids); err != nil {
+				t.Fatal(err)
+			}
+			steps := frameworkSteps("/tmp/x/app", f, pm)
+			label := stepLabels(steps)[0]
+			if !strings.Contains(label, strings.Join(f.OptionArgs(), " ")) {
+				t.Errorf("%s with %s: %q does not pass %v", f.ID, pm, label, f.OptionArgs())
+			}
+			if f.ID == "astro" && (pm == packagemanager.NPM) != strings.Contains(label, " -- ") {
+				t.Errorf("astro with %s: %q, only npm forwards flags after --", pm, label)
+			}
+		}
+	}
+}
+
+func TestFrameworkSteps_PinTheReleaseCycle(t *testing.T) {
+	tests := map[string]struct{ cycle, want string }{
+		"laravel":          {"12", "composer create-project laravel/laravel:^12.0 app"},
+		"symfony":          {"7.4", "symfony new app --webapp --version=7.4.*"},
+		"symfony-skeleton": {"7.4", "symfony new app --version=7.4.*"},
+		"api-platform":     {"7.4", "composer create-project symfony/skeleton:7.4.* app"},
+		"drupal":           {"11.4", "composer create-project drupal/recommended-project:~11.4.0 app"},
+		"nextjs":           {"15", "npx create-next-app@15 app --use-npm"},
+	}
+	frameworks, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range frameworks {
+		tt, ok := tests[f.ID]
+		if f.EOLProduct == "" {
+			continue
+		}
+		if !ok {
+			t.Errorf("%s has releases but no test: check its create command takes the version", f.ID)
+			continue
+		}
+		latest := stepLabels(frameworkSteps("/tmp/x/app", f, packagemanager.NPM))[0]
+		f.Version = tt.cycle
+		if got := stepLabels(frameworkSteps("/tmp/x/app", f, packagemanager.NPM))[0]; got != tt.want {
+			t.Errorf("%s at %s: %q, want %q", f.ID, tt.cycle, got, tt.want)
+		}
+		if strings.Contains(latest, tt.cycle) {
+			t.Errorf("%s without a version should create the latest: %q", f.ID, latest)
+		}
+	}
+}
