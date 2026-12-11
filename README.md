@@ -41,6 +41,8 @@ Frameworks with several skeletons show a variant next to their name on the frame
 
 Some frameworks (Next.js, the Laravel starter kit, SvelteKit, Astro, NestJS) then offer creation options, such as `--src-dir` or Pest, passed to their initializer; with `kapi new`, use `--options src-dir,empty`.
 
+Laravel, Symfony (all variants), Next.js and Drupal can be created at any maintained release cycle, LTS ones marked, from [endoflife.date](https://endoflife.date): pick it with `←` `→` on the options step, or pass `kapi new --framework-version 7.4`. The default stays the latest.
+
 ## Installation
 
 **Homebrew (macOS / Linux)**

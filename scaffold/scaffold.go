@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -210,9 +211,10 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 
 	switch fw.ID {
 	case "laravel":
+		pkg := withConstraint("laravel/laravel", fw.Version, "^%s.0")
 		return []Step{{
-			Label:    "composer create-project laravel/laravel " + name,
-			StreamFn: streamCmd(parent, "composer", "create-project", "laravel/laravel", name),
+			Label:    "composer create-project " + pkg + " " + name,
+			StreamFn: streamCmd(parent, "composer", "create-project", pkg, name),
 		}}
 	case "laravel-starter-kit":
 		// NOTE: the Laravel installer asks for the starter kit (React, Vue,
@@ -222,15 +224,17 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 			Label: strings.Join(argv, " "),
 			Cmd:   cmdSlice(parent, argv),
 		}}
-	case "symfony":
+	case "symfony", "symfony-skeleton":
+		argv := []string{"symfony", "new", name}
+		if fw.ID == "symfony" {
+			argv = append(argv, "--webapp")
+		}
+		if fw.Version != "" {
+			argv = append(argv, "--version="+fw.Version+".*")
+		}
 		return []Step{{
-			Label:    "symfony new " + name + " --webapp",
-			StreamFn: streamCmd(parent, "symfony", "new", name, "--webapp"),
-		}}
-	case "symfony-skeleton":
-		return []Step{{
-			Label:    "symfony new " + name,
-			StreamFn: streamCmd(parent, "symfony", "new", name),
+			Label:    strings.Join(argv, " "),
+			StreamFn: streamCmdSlice(parent, argv),
 		}}
 	case "slim":
 		return []Step{{
@@ -250,9 +254,10 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	case "wordpress":
 		return wordpressSteps(name, parent)
 	case "drupal":
+		pkg := withConstraint("drupal/recommended-project", fw.Version, "~%s.0")
 		return []Step{{
-			Label:    "composer create-project drupal/recommended-project " + name,
-			StreamFn: streamCmd(parent, "composer", "create-project", "drupal/recommended-project", name),
+			Label:    "composer create-project " + pkg + " " + name,
+			StreamFn: streamCmd(parent, "composer", "create-project", pkg, name),
 		}}
 	case "cakephp":
 		return []Step{{
@@ -285,14 +290,14 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 			StreamFn: streamCmd(parent, "composer", "create-project", "leafs/mvc", name),
 		}}
 	case "api-platform":
-		return apiPlatformSteps(targetDir, name, parent)
+		return apiPlatformSteps(targetDir, name, parent, fw.Version)
 	case "vanilla-php":
 		return vanillaPhpSteps(targetDir, name)
 
 	case "nextjs":
 		// NOTE: the flag keeps the chosen package manager when the initializer
 		// is run through npx (e.g. Yarn 1 fallback).
-		return jsExecStep(parent, pm, "create-next-app@latest", append([]string{name, "--use-" + pm.CacheKey()}, opts...)...)
+		return jsExecStep(parent, pm, "create-next-app@"+cmp.Or(fw.Version, "latest"), append([]string{name, "--use-" + pm.CacheKey()}, opts...)...)
 	case "nuxt":
 		return jsExecStep(parent, pm, "nuxi@latest", "init", name)
 	case "remix":
@@ -350,6 +355,15 @@ func frameworkSteps(targetDir string, fw registry.Framework, pm packagemanager.P
 	}
 
 	return []Step{mkdirStep(targetDir)}
+}
+
+// withConstraint pins a composer package to a release cycle: format turns
+// the cycle into a constraint ("^%s.0" makes 12 into ^12.0).
+func withConstraint(pkg, cycle, format string) string {
+	if cycle == "" {
+		return pkg
+	}
+	return pkg + ":" + fmt.Sprintf(format, cycle)
 }
 
 // mkdirStep creates a directory natively: `mkdir -p` does not exist on Windows.
@@ -443,11 +457,12 @@ func vanillaPhpComposerName(folder string) string {
 // apiPlatformSteps installs API Platform as a Symfony pack: api-platform/api-platform
 // (the old standalone distribution) is abandoned in favor of requiring the pack
 // into a fresh Symfony skeleton.
-func apiPlatformSteps(targetDir, name, parent string) []Step {
+func apiPlatformSteps(targetDir, name, parent, version string) []Step {
+	skeleton := withConstraint("symfony/skeleton", version, "%s.*")
 	return []Step{
 		{
-			Label:    "composer create-project symfony/skeleton " + name,
-			StreamFn: streamCmd(parent, "composer", "create-project", "symfony/skeleton", name),
+			Label:    "composer create-project " + skeleton + " " + name,
+			StreamFn: streamCmd(parent, "composer", "create-project", skeleton, name),
 		},
 		{
 			Label:    "composer require api-platform/api-pack",

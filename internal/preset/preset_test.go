@@ -223,3 +223,20 @@ func TestFromResolve_Options(t *testing.T) {
 		t.Error("a preset with an option the framework lost must fail")
 	}
 }
+
+func TestFromResolve_FrameworkVersion(t *testing.T) {
+	stubGit(t, false, "")
+	fw, err := Framework("laravel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.Version = "12"
+	p := From(Selection{Framework: fw})
+	s, err := Resolve(p, "/tmp/app")
+	if err != nil || s.Framework.Version != "12" {
+		t.Errorf("version = %q (err %v), want 12", s.Framework.Version, err)
+	}
+	if summary, _ := Summary(p); !strings.Contains(summary, "Laravel 12") {
+		t.Errorf("Summary() = %q", summary)
+	}
+}

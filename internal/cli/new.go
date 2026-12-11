@@ -41,6 +41,8 @@ Scaffolds a project without the wizard. Flags override the preset.
   --framework <id>       framework ID, e.g. nextjs, laravel
   --options <list>       framework options, comma-separated, e.g. src-dir
                          (or none)
+  --framework-version <cycle>
+                         release cycle, e.g. 7.4 or 12 (default: latest)
   --pkg <name[@ver]>     add a package; repeat it or separate with commas
   --pm <name>            npm, pnpm, yarn or bun (JS only)
   --git                  initialize a git repository
@@ -158,6 +160,7 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 	updates := fs.String("updates", "", "")
 	extraFiles := fs.String("extras", "", "")
 	options := fs.String("options", "", "")
+	fwVersion := fs.String("framework-version", "", "")
 	var yes bool
 	dryRun := fs.Bool("dry-run", false, "")
 	fs.BoolVar(&yes, "yes", false, "")
@@ -207,6 +210,8 @@ func parseNew(args []string, cfg config.Config) (newRequest, error) {
 		switch f.Name {
 		case "framework":
 			p.Framework = *framework
+		case "framework-version":
+			p.FrameworkVersion = strings.TrimSpace(*fwVersion)
 		case "options":
 			p.Options = nil
 			for _, o := range strings.Split(*options, ",") {

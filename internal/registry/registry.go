@@ -40,10 +40,17 @@ type Framework struct {
 	// Options are creation toggles passed to the initializer; they are not
 	// inherited, each variant has its own initializer.
 	Options []Option `json:"options,omitempty"`
+	// EOLProduct is the endoflife.date product listing the release cycles
+	// this entry can be created at; empty when only the latest is offered.
+	// Not inherited: a variant's initializer may not take a version.
+	EOLProduct string `json:"eol_product,omitempty"`
 
 	// Chosen lists the IDs of the options picked for this project; it is a
 	// selection, not registry data.
 	Chosen []string `json:"-"`
+	// Version is the release cycle picked for this project ("7.4", "12");
+	// empty means the latest. It is a selection, not registry data.
+	Version string `json:"-"`
 }
 
 // Option is a creation toggle: its Args are appended to the initializer's
@@ -58,6 +65,9 @@ type Option struct {
 // summaries.
 func (f Framework) Label() string {
 	label := f.Name
+	if f.Version != "" {
+		label += " " + f.Version
+	}
 	if f.Variant != "" {
 		label += " · " + f.Variant
 	}
