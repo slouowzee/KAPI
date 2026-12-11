@@ -92,6 +92,30 @@ func TestBrowse_InstallCartIntoCurrentProject(t *testing.T) {
 	}
 }
 
+func TestBrowse_RemovesUncheckedInstalledPackage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withInstallPreflight(t, nil)
+	dir := t.TempDir()
+	for name, content := range map[string]string{"package.json": `{"dependencies":{"lodash":"4"}}`, "pnpm-lock.yaml": ""} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a := App{browseMode: true, selectedDir: dir}
+	a, _ = a.startBrowse(ecosystem.ECOSYSTEM_JS)
+	for _, k := range []tea.KeyMsg{{Type: tea.KeyTab}, {Type: tea.KeySpace}, {Type: tea.KeyEnter}, {Type: tea.KeyRight}, {Type: tea.KeyEnter}} {
+		model, _ := a.Update(k)
+		a = model.(App)
+	}
+	if a.screen != ScreenExec {
+		t.Fatalf("screen = %v, want ScreenExec", a.screen)
+	}
+	if view := a.exec.View(); !strings.Contains(view, "pnpm remove lodash") {
+		t.Errorf("unchecked package should be removed, view:\n%s", view)
+	}
+}
+
 func TestBrowse_UsesDetectedFramework(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	tests := []struct {

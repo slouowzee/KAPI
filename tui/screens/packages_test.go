@@ -3,6 +3,7 @@ package screens
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -242,5 +243,74 @@ func TestPackages_ConfirmHint(t *testing.T) {
 				t.Errorf("view does not contain %q", tt.want)
 			}
 		})
+	}
+}
+
+func TestPackages_BrowseInstalledDiff(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fw := registry.Framework{ID: "react-vite", Name: "React", Ecosystem: "js", Detect: []string{"react", "vite"}}
+	deps := []registry.Dependency{
+		{Name: "react", Constraint: "^19.0.0", Version: "19.1.0"},
+		{Name: "lodash", Constraint: "^4.0.0"},
+		{Name: "vite", Constraint: "^6.0.0", Version: "6.0.0", Dev: true},
+	}
+	press := func(m PackagesModel, keys ...tea.KeyMsg) PackagesModel {
+		for _, k := range keys {
+			m, _ = m.Update(k)
+		}
+		return m
+	}
+	space, enter := tea.KeyMsg{Type: tea.KeySpace}, tea.KeyMsg{Type: tea.KeyEnter}
+	down := tea.KeyMsg{Type: tea.KeyDown}
+
+	m := NewPackages(120, 40, fw, "/tmp/app").WithInstalled(nil)
+	m.results = []packages.Package{{Name: "zod"}}
+	if m = press(m, space, enter); m.Done() || !m.confirmDiff {
+		t.Fatal("a project without dependencies must still confirm its changes")
+	}
+
+	m = NewPackages(120, 40, fw, "/tmp/app").WithInstalled(deps)
+	if m = press(m, enter); !m.Done() {
+		t.Fatal("an empty diff should finish without confirmation")
+	}
+
+	m = NewPackages(120, 40, fw, "/tmp/app").WithInstalled(deps)
+	m, _ = m.Update(defaultsLoadedMsg{results: []packages.Package{{Name: "react"}, {Name: "zod"}}})
+	if len(m.results) != 4 || m.results[3].Name != "zod" {
+		t.Fatalf("installed packages should come first without duplicates, got %+v", m.results)
+	}
+
+	m = press(m, space) // react identifies the framework
+	if !m.isInCart("react") || !strings.Contains(m.freezeStatus, "cannot be removed") {
+		t.Fatalf("locked package was unchecked (cart=%+v status=%q)", m.cart, m.freezeStatus)
+	}
+	m = press(m, down, space, down, down, space) // uncheck lodash, check zod
+
+	m = press(m, tea.KeyMsg{Type: tea.KeyUp})
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	if cmd == nil || m.versionsFor != "vite" {
+		t.Fatalf("ctrl+u should load versions of vite, got %q", m.versionsFor)
+	}
+	m, _ = m.Update(versionsLoadedMsg{name: "vite", versions: []string{"7.0.0", "6.0.0"}})
+	m = press(m, enter)
+
+	install, remove := m.BrowseChanges()
+	wantInstall := []packages.Package{{Name: "vite", PinnedVersion: "7.0.0", Dev: true}, {Name: "zod"}}
+	if !reflect.DeepEqual(install, wantInstall) || !reflect.DeepEqual(remove, []packages.Package{{Name: "lodash"}}) {
+		t.Fatalf("changes = install %+v remove %+v", install, remove)
+	}
+
+	m = press(m, enter)
+	view := m.View()
+	for _, want := range []string{"- lodash", "+ zod", "↑ vite 6.0.0 → 7.0.0"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("confirmation does not show %q:\n%s", want, view)
+		}
+	}
+	if m = press(m, enter); m.Done() || m.confirmDiff {
+		t.Fatal("cancel must be the default choice")
+	}
+	if m = press(m, enter, tea.KeyMsg{Type: tea.KeyRight}, enter); !m.Done() {
+		t.Error("choosing apply should finish")
 	}
 }
