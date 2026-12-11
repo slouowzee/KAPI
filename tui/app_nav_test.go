@@ -1,7 +1,11 @@
 package tui
 
 import (
+	"errors"
+	"net/http"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -11,6 +15,7 @@ import (
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/preset"
 	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/internal/testutil"
 	"github.com/slouowzee/kapi/tui/screens"
 )
 
@@ -348,5 +353,41 @@ func TestNav_EscFromPresetSummaryGoesToFolder(t *testing.T) {
 	a, _ = send(t, a, key("esc"))
 	if a.screen != ScreenPresetSelect {
 		t.Errorf("screen = %v, want the preset list", a.screen)
+	}
+}
+
+func TestNav_CurrentProjectFromWelcome(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	orig := http.DefaultTransport
+	http.DefaultTransport = testutil.RoundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("offline")
+	})
+	t.Cleanup(func() { http.DefaultTransport = orig })
+
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	t.Chdir(dir)
+
+	a := App{screen: ScreenWelcome, welcome: screens.NewWelcome(80, 24)}
+	for _, cmd := range a.welcome.Init()().(tea.BatchMsg) {
+		a, _ = send(t, a, cmd())
+	}
+	// The first key skips the logo animation; the menu then reads
+	// "Start a new project", "Current project", "Settings".
+	a, _ = send(t, a, key("down"), key("down"), key("enter"))
+	if a.screen != ScreenGitConfig || !strings.Contains(a.gitConfig.View(), "Current project") {
+		t.Fatalf("screen = %v, want the Current project screen", a.screen)
+	}
+
+	a, _ = send(t, a, a.gitConfig.Init()().(tea.BatchMsg)[0]())
+	a, _ = send(t, a, key("esc"))
+	if a.screen != ScreenWelcome {
+		t.Errorf("screen = %v, want esc to return to the welcome menu", a.screen)
 	}
 }

@@ -76,7 +76,7 @@ func Plan(
 	if gitCfg.Collab {
 		steps = append(steps, collabFileSteps(targetDir)...)
 	}
-	steps = append(steps, extraSteps(targetDir, fw, pm, gitCfg, ex)...)
+	steps = append(steps, ExtraSteps(targetDir, fw, pm, gitCfg, ex)...)
 
 	switch gitCfg.CI {
 	case "github":

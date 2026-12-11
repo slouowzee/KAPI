@@ -58,17 +58,16 @@ func TestBuildGitCfgMenu_RemoteLabel(t *testing.T) {
 
 func TestGitConfigMenu_EnterDispatchesToTheRightStep(t *testing.T) {
 	tests := []struct {
-		name       string
-		cursor     int
-		wantStep   gitcfgStep
-		wantCmd    bool
-		wantManage bool
+		name     string
+		cursor   int
+		wantStep gitcfgStep
+		wantCmd  bool
 	}{
 		{name: "remote", cursor: GITCFG_ACTION_REMOTE, wantStep: GITCFG_STEP_REMOTE_MENU, wantCmd: false},
 		{name: "collab", cursor: GITCFG_ACTION_COLLAB, wantStep: GITCFG_STEP_COLLAB_DETECTING, wantCmd: true},
 		{name: "ci", cursor: GITCFG_ACTION_CI, wantStep: GITCFG_STEP_CONFIRM_CI, wantCmd: false},
-		{name: "signing", cursor: GITCFG_ACTION_SIGNING, wantStep: GITCFG_STEP_SIGNING_DETECTING, wantCmd: true},
-		{name: "manage keys", cursor: GITCFG_ACTION_MANAGE_KEYS, wantStep: GITCFG_STEP_MANAGE_DETECTING, wantCmd: true, wantManage: true},
+		{name: "signing", cursor: GITCFG_ACTION_SIGNING, wantStep: GITCFG_STEP_SIGNING_FLOW, wantCmd: true},
+		{name: "project files", cursor: GITCFG_ACTION_FILES, wantStep: GITCFG_STEP_FILES, wantCmd: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -82,8 +81,8 @@ func TestGitConfigMenu_EnterDispatchesToTheRightStep(t *testing.T) {
 			if (cmd != nil) != tt.wantCmd {
 				t.Errorf("cmd != nil = %v, want %v", cmd != nil, tt.wantCmd)
 			}
-			if updated.manageIsActiveFlow != tt.wantManage {
-				t.Errorf("manageIsActiveFlow = %v, want %v", updated.manageIsActiveFlow, tt.wantManage)
+			if tt.wantStep == GITCFG_STEP_SIGNING_FLOW && (updated.signing.scope != "local" || updated.signing.manageIsActiveFlow) {
+				t.Errorf("signing flow = %+v, want local signing without the key manager", updated.signing)
 			}
 			if updated.lastMsg != "" {
 				t.Errorf("lastMsg = %q, want cleared", updated.lastMsg)
@@ -132,8 +131,8 @@ func TestGitConfigMenu_BeforeScopesFetchedNothingIsDisabled(t *testing.T) {
 
 	updated, _ := m.Update(gcKey("enter"))
 
-	if updated.step != GITCFG_STEP_SIGNING_DETECTING {
-		t.Errorf("step = %v, want signing detecting while scopes are still unknown", updated.step)
+	if updated.step != GITCFG_STEP_SIGNING_FLOW {
+		t.Errorf("step = %v, want the signing flow while scopes are still unknown", updated.step)
 	}
 }
 
@@ -144,7 +143,6 @@ func TestGitConfigModel_BusyStepsIgnoreKeys(t *testing.T) {
 	}{
 		{name: "detecting", model: GitConfigModel{step: GITCFG_STEP_DETECTING, detecting: true}},
 		{name: "collab detecting", model: GitConfigModel{step: GITCFG_STEP_COLLAB_DETECTING, collabDetecting: true}},
-		{name: "signing detecting", model: GitConfigModel{step: GITCFG_STEP_SIGNING_DETECTING, signingDetecting: true}},
 	} {
 		t.Run(busy.name, func(t *testing.T) {
 			updated, cmd := busy.model.Update(gcKey("esc"))
@@ -289,7 +287,7 @@ func TestHandleCollabQuestion_EscResetsAllAnswers(t *testing.T) {
 // --- signing flow -----------------------------------------------------
 
 func TestHandleSigningFormat_UnavailableFormatIsANoOp(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_SIGNING_FORMAT, signingGPGAvailable: false, signingSSHKeygenAvail: true, signingFormatCursor: 0}
+	m := signingFlow{step: GITCFG_STEP_SIGNING_FORMAT, signingGPGAvailable: false, signingSSHKeygenAvail: true, signingFormatCursor: 0}
 	updated, _ := m.handleSigningFormat(gcKey("enter"))
 	if updated.step != GITCFG_STEP_SIGNING_FORMAT || updated.signingFormat != "" {
 		t.Errorf("step = %v format = %q, want no transition for an unavailable format", updated.step, updated.signingFormat)
@@ -305,16 +303,16 @@ func TestHandleSigningFormat_AvailableFormatAdvances(t *testing.T) {
 		{cursor: 1, want: "ssh"},
 	}
 	for _, tt := range tests {
-		m := GitConfigModel{step: GITCFG_STEP_SIGNING_FORMAT, signingGPGAvailable: true, signingSSHKeygenAvail: true, signingFormatCursor: tt.cursor}
+		m := signingFlow{step: GITCFG_STEP_SIGNING_FORMAT, signingGPGAvailable: true, signingSSHKeygenAvail: true, signingFormatCursor: tt.cursor}
 		updated, _ := m.handleSigningFormat(gcKey("enter"))
-		if updated.step != GITCFG_STEP_SIGNING_SCOPE || updated.signingFormat != tt.want {
-			t.Errorf("step = %v format = %q, want SIGNING_SCOPE / %q", updated.step, updated.signingFormat, tt.want)
+		if updated.step != GITCFG_STEP_SIGNING_KEY || updated.signingFormat != tt.want {
+			t.Errorf("step = %v format = %q, want SIGNING_KEY / %q", updated.step, updated.signingFormat, tt.want)
 		}
 	}
 }
 
 func TestSigningKeys_GPGvsSSHAndGenerateSentinel(t *testing.T) {
-	m := GitConfigModel{signingFormat: "ssh", signingSSHKeys: []string{"a.pub"}, signingGPGKeys: []string{"KEYID"}}
+	m := signingFlow{signingFormat: "ssh", signingSSHKeys: []string{"a.pub"}, signingGPGKeys: []string{"KEYID"}}
 	keys := m.signingKeys()
 	if len(keys) != 2 || keys[0] != "a.pub" || keys[1] != signingGenSentinel {
 		t.Errorf("signingKeys() = %v, want [a.pub, sentinel]", keys)
@@ -322,7 +320,7 @@ func TestSigningKeys_GPGvsSSHAndGenerateSentinel(t *testing.T) {
 }
 
 func TestHandleSigningKey_GenerateSentinelRunsKeygen(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_SIGNING_KEY, signingFormat: "ssh", signingSSHKeys: nil, signingKeyCursor: 0}
+	m := signingFlow{step: GITCFG_STEP_SIGNING_KEY, signingFormat: "ssh", signingSSHKeys: nil, signingKeyCursor: 0}
 	updated, cmd := m.handleSigningKey(gcKey("enter"))
 	if cmd == nil || updated.step != GITCFG_STEP_SIGNING_KEY {
 		t.Errorf("step = %v, cmd = %v, want the keygen command with no step change yet", updated.step, cmd)
@@ -343,7 +341,7 @@ func TestHandleSigningKey_PushesToGithubOnlyWithScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := GitConfigModel{
+			m := signingFlow{
 				step: GITCFG_STEP_SIGNING_KEY, signingFormat: tt.format, scopes: tt.scopes,
 				signingSSHKeys: []string{"key.pub"}, signingGPGKeys: []string{"KEYID"}, dir: "/tmp/x",
 			}
@@ -358,7 +356,7 @@ func TestHandleSigningKey_PushesToGithubOnlyWithScope(t *testing.T) {
 // --- manage keys flow -------------------------------------------------
 
 func TestHandleManageList_DeleteEntersConfirmation(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_MANAGE_LIST, manageFormat: "ssh", signingSSHKeys: []string{"a.pub", "b.pub"}, manageListCursor: 1}
+	m := signingFlow{step: GITCFG_STEP_MANAGE_LIST, manageFormat: "ssh", signingSSHKeys: []string{"a.pub", "b.pub"}, manageListCursor: 1}
 	updated, _ := m.handleManageList(gcKey("delete"))
 	if updated.step != GITCFG_STEP_MANAGE_CONFIRM_DELETE || updated.manageKeyToDelete != "b.pub" {
 		t.Errorf("step = %v keyToDelete = %q, want confirm delete on b.pub", updated.step, updated.manageKeyToDelete)
@@ -366,7 +364,7 @@ func TestHandleManageList_DeleteEntersConfirmation(t *testing.T) {
 }
 
 func TestHandleManageList_CannotDeleteTheGenerateRow(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_MANAGE_LIST, manageFormat: "ssh", signingSSHKeys: nil, manageListCursor: 0}
+	m := signingFlow{step: GITCFG_STEP_MANAGE_LIST, manageFormat: "ssh", signingSSHKeys: nil, manageListCursor: 0}
 	updated, _ := m.handleManageList(gcKey("delete"))
 	if updated.step != GITCFG_STEP_MANAGE_LIST {
 		t.Errorf("step = %v, the generate row must not be deletable", updated.step)
@@ -374,7 +372,7 @@ func TestHandleManageList_CannotDeleteTheGenerateRow(t *testing.T) {
 }
 
 func TestHandleManageList_EnterWithoutScopeReportsError(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_MANAGE_LIST, manageFormat: "gpg", signingGPGKeys: []string{"KEYID"}, manageListCursor: 0, scopes: config.TokenScopes{}}
+	m := signingFlow{step: GITCFG_STEP_MANAGE_LIST, manageFormat: "gpg", signingGPGKeys: []string{"KEYID"}, manageListCursor: 0, scopes: config.TokenScopes{}}
 	updated, cmd := m.handleManageList(gcKey("enter"))
 	if cmd != nil || updated.step != GITCFG_STEP_MANAGE_LIST || updated.lastErr == nil {
 		t.Errorf("step = %v cmd = %v err = %v, want to stay put with an error and no command", updated.step, cmd, updated.lastErr)
@@ -392,7 +390,7 @@ func TestHandleManageConfirmDelete_CancelVsConfirm(t *testing.T) {
 		{name: "confirm", cursor: 1, want: GITCFG_STEP_EXECUTING, wantCmd: true},
 	}
 	for _, tt := range tests {
-		m := GitConfigModel{step: GITCFG_STEP_MANAGE_CONFIRM_DELETE, manageDeleteCursor: tt.cursor, manageFormat: "ssh", manageKeyToDelete: "a.pub"}
+		m := signingFlow{step: GITCFG_STEP_MANAGE_CONFIRM_DELETE, manageDeleteCursor: tt.cursor, manageFormat: "ssh", manageKeyToDelete: "a.pub"}
 		updated, cmd := m.handleManageConfirmDelete(gcKey("enter"))
 		if updated.step != tt.want || (cmd != nil) != tt.wantCmd {
 			t.Errorf("%s: step = %v cmd!=nil = %v, want %v / %v", tt.name, updated.step, cmd != nil, tt.want, tt.wantCmd)
@@ -439,7 +437,7 @@ func TestUpdate_ExecMsg_SuccessUpdatesRemoteAndError(t *testing.T) {
 }
 
 func TestUpdate_SigningDoneMsg_PushStepChainsToGithubPush(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_SIGNING_PUSH_GITHUB, signingFormat: "ssh", signingKey: "key.pub"}
+	m := signingFlow{step: GITCFG_STEP_SIGNING_PUSH_GITHUB, signingFormat: "ssh", signingKey: "key.pub"}
 	updated, cmd := m.Update(gitcfgSigningDoneMsg{successMsg: "signing configured"})
 	if updated.step != GITCFG_STEP_SIGNING_PUSH_GITHUB || cmd == nil {
 		t.Errorf("step = %v cmd = %v, want to stay on the push step while the push command runs", updated.step, cmd)
@@ -447,7 +445,7 @@ func TestUpdate_SigningDoneMsg_PushStepChainsToGithubPush(t *testing.T) {
 }
 
 func TestUpdate_SigningDoneMsg_ErrorReturnsToMenu(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_SIGNING_KEY}
+	m := signingFlow{step: GITCFG_STEP_SIGNING_KEY}
 	updated, cmd := m.Update(gitcfgSigningDoneMsg{err: errors.New("nope")})
 	if updated.step != GITCFG_STEP_MENU || cmd != nil || updated.lastErr == nil {
 		t.Errorf("step = %v cmd = %v err = %v, want back on the menu with the error surfaced", updated.step, cmd, updated.lastErr)
@@ -464,7 +462,7 @@ func TestUpdate_GithubPushDoneMsg_ReturnsToManageOrMenu(t *testing.T) {
 		{name: "from the manage-keys flow", manageFlow: true, want: GITCFG_STEP_MANAGE_LIST},
 	}
 	for _, tt := range tests {
-		m := GitConfigModel{step: GITCFG_STEP_SIGNING_PUSH_GITHUB, manageIsActiveFlow: tt.manageFlow, lastMsg: "Commit signing enabled."}
+		m := signingFlow{step: GITCFG_STEP_SIGNING_PUSH_GITHUB, manageIsActiveFlow: tt.manageFlow, lastMsg: "Commit signing enabled."}
 		updated, _ := m.Update(gitcfgGithubPushDoneMsg{successMsg: "Key pushed to GitHub."})
 		if updated.step != tt.want {
 			t.Errorf("step = %v, want %v", updated.step, tt.want)
@@ -476,7 +474,7 @@ func TestUpdate_GithubPushDoneMsg_ReturnsToManageOrMenu(t *testing.T) {
 }
 
 func TestUpdate_GithubPushDoneMsg_ErrorDoesNotJoinMessages(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_SIGNING_PUSH_GITHUB, lastMsg: "Commit signing enabled."}
+	m := signingFlow{step: GITCFG_STEP_SIGNING_PUSH_GITHUB, lastMsg: "Commit signing enabled."}
 	updated, _ := m.Update(gitcfgGithubPushDoneMsg{err: errors.New("rate limited")})
 	if updated.lastErr == nil || updated.lastMsg != "rate limited" {
 		t.Errorf("lastErr = %v lastMsg = %q, want the error surfaced alone", updated.lastErr, updated.lastMsg)
@@ -493,7 +491,7 @@ func TestUpdate_KeyGenMsg_SuccessRedetectsSigningState(t *testing.T) {
 		{name: "manage flow", manageFlow: true, want: GITCFG_STEP_MANAGE_DETECTING},
 	}
 	for _, tt := range tests {
-		m := GitConfigModel{step: GITCFG_STEP_SIGNING_KEY, manageIsActiveFlow: tt.manageFlow, dir: "/tmp/x"}
+		m := signingFlow{step: GITCFG_STEP_SIGNING_KEY, manageIsActiveFlow: tt.manageFlow, dir: "/tmp/x"}
 		updated, cmd := m.Update(gitcfgKeyGenMsg{})
 		if updated.step != tt.want || cmd == nil || !updated.signingReturnToKey {
 			t.Errorf("step = %v cmd = %v returnToKey = %v, want %v with a command and returnToKey set", updated.step, cmd, updated.signingReturnToKey, tt.want)
@@ -511,7 +509,7 @@ func TestUpdate_KeyGenMsg_ErrorGoesBackWithoutRedetecting(t *testing.T) {
 		{name: "manage flow", manageFlow: true, want: GITCFG_STEP_MANAGE_LIST},
 	}
 	for _, tt := range tests {
-		m := GitConfigModel{step: GITCFG_STEP_SIGNING_KEY, manageIsActiveFlow: tt.manageFlow}
+		m := signingFlow{step: GITCFG_STEP_SIGNING_KEY, manageIsActiveFlow: tt.manageFlow}
 		updated, cmd := m.Update(gitcfgKeyGenMsg{err: errors.New("no entropy")})
 		if updated.step != tt.want || cmd != nil || updated.lastErr == nil {
 			t.Errorf("step = %v cmd = %v err = %v, want %v with no command and an error", updated.step, cmd, updated.lastErr, tt.want)
@@ -535,7 +533,7 @@ func TestUpdate_SigningDetectionMsg_FourBranches(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := GitConfigModel{
+			m := signingFlow{
 				step: GITCFG_STEP_SIGNING_DETECTING, manageIsActiveFlow: tt.manageFlow, signingReturnToKey: tt.returnToKey,
 				signingFormat: "ssh", manageFormat: "ssh",
 			}
@@ -552,7 +550,7 @@ func TestUpdate_SigningDetectionMsg_FourBranches(t *testing.T) {
 }
 
 func TestUpdate_KeyDeleteMsg_SuccessVsError(t *testing.T) {
-	m := GitConfigModel{step: GITCFG_STEP_MANAGE_CONFIRM_DELETE}
+	m := signingFlow{step: GITCFG_STEP_MANAGE_CONFIRM_DELETE}
 
 	updated, cmd := m.Update(gitcfgKeyDeleteMsg{err: errors.New("permission denied")})
 	if updated.step != GITCFG_STEP_MANAGE_LIST || cmd != nil || updated.lastErr == nil {

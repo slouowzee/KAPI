@@ -2,13 +2,17 @@ package screens
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/slouowzee/kapi/internal/cli"
 	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/packagemanager"
+	"github.com/slouowzee/kapi/internal/preset"
 	"github.com/slouowzee/kapi/tui/styles"
 )
 
@@ -18,14 +22,140 @@ const (
 	SettingsStepMenu settingsStep = iota
 	SettingsStepPM
 	SettingsStepToken
+	SettingsStepIdentity
+	SettingsStepSigning
+	SettingsStepList
 )
 
 const (
 	settingsItemPM = iota
 	settingsItemToken
 	settingsItemGitlabToken
+	settingsItemIdentity
+	settingsItemSigning
+	settingsItemKeys
+	settingsItemFrozen
+	settingsItemFavorites
+	settingsItemPresets
 	settingsItemCount
 )
+
+// settingsSections titles the group of menu items starting at each index.
+var settingsSections = map[int]string{
+	settingsItemPM:       "General",
+	settingsItemToken:    "Accounts",
+	settingsItemIdentity: "Git",
+	settingsItemFrozen:   "Saved data",
+}
+
+var settingsItemNames = [settingsItemCount]string{
+	"Package manager", "GitHub token", "GitLab token",
+	"Identity", "Commit signing", "Signing keys",
+	"Frozen versions", "Favorites", "Presets",
+}
+
+// gitGlobal runs `git config --global args...`; a variable so tests never
+// touch the user's ~/.gitconfig.
+var gitGlobal = func(args ...string) (string, error) {
+	out, err := exec.Command("git", append([]string{"config", "--global"}, args...)...).Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+type settingsGitMsg struct {
+	name, email string
+	signing     bool
+}
+
+func loadGitGlobalCmd() tea.Cmd {
+	return func() tea.Msg {
+		name, _ := gitGlobal("user.name")
+		email, _ := gitGlobal("user.email")
+		signing, _ := gitGlobal("commit.gpgsign")
+		return settingsGitMsg{name: name, email: email, signing: signing == "true"}
+	}
+}
+
+type settingsIdentitySavedMsg struct{ err error }
+
+func saveIdentityCmd(name, email string) tea.Cmd {
+	return func() tea.Msg {
+		for _, kv := range [][2]string{{"user.name", name}, {"user.email", email}} {
+			if kv[1] == "" {
+				// NOTE: --unset fails when the key is already unset.
+				_, _ = gitGlobal("--unset", kv[0])
+				continue
+			}
+			if _, err := gitGlobal(kv[0], kv[1]); err != nil {
+				return settingsIdentitySavedMsg{err: fmt.Errorf("set %s: %w", kv[0], err)}
+			}
+		}
+		return settingsIdentitySavedMsg{}
+	}
+}
+
+// settingsEntry is one removable row of a saved-data list: a frozen version,
+// a favorite package or a preset.
+type settingsEntry struct {
+	group, name, detail string
+}
+
+func settingsEntries(cfg config.Config, item int) []settingsEntry {
+	var out []settingsEntry
+	switch item {
+	case settingsItemFrozen:
+		for _, reg := range slices.Sorted(maps.Keys(cfg.FreezeVersionPackages)) {
+			for _, p := range cfg.FreezeVersionPackages[reg] {
+				detail := p.Version
+				if p.Note != "" {
+					detail += " — " + p.Note
+				}
+				out = append(out, settingsEntry{group: reg, name: p.Name, detail: detail})
+			}
+		}
+	case settingsItemFavorites:
+		for _, fw := range slices.Sorted(maps.Keys(cfg.Favorites)) {
+			for _, p := range cfg.Favorites[fw] {
+				out = append(out, settingsEntry{group: fw, name: p.Name, detail: p.Description})
+			}
+		}
+	case settingsItemPresets:
+		for _, name := range slices.Sorted(maps.Keys(cfg.Presets)) {
+			summary, err := preset.Summary(cfg.Presets[name])
+			if err != nil {
+				summary = err.Error()
+			}
+			out = append(out, settingsEntry{name: name, detail: summary})
+		}
+	}
+	return out
+}
+
+type settingsEntryRemovedMsg struct {
+	name string
+	err  error
+}
+
+func removeSettingsEntryCmd(item int, e settingsEntry) tea.Cmd {
+	return func() tea.Msg {
+		err := config.Update(func(cfg *config.Config) error {
+			switch item {
+			case settingsItemFrozen:
+				cfg.RemoveFrozen(e.group, e.name)
+			case settingsItemFavorites:
+				favs := slices.DeleteFunc(cfg.Favorites[e.group], func(p config.FavoritePackage) bool { return p.Name == e.name })
+				if len(favs) == 0 {
+					delete(cfg.Favorites, e.group)
+				} else {
+					cfg.Favorites[e.group] = favs
+				}
+			case settingsItemPresets:
+				delete(cfg.Presets, e.name)
+			}
+			return nil
+		})
+		return settingsEntryRemovedMsg{name: e.name, err: err}
+	}
+}
 
 func saveTokenCmd(gitlab bool, token string) tea.Cmd {
 	return func() tea.Msg {
@@ -89,6 +219,23 @@ type SettingsModel struct {
 
 	pmCursor int
 
+	scopes        config.TokenScopes
+	scopesErr     error
+	scopesFetched bool
+
+	gitName, gitEmail string
+	gitSigning        bool
+	gitLoaded         bool
+	identityInput     [2]string
+	identityField     int
+
+	signing signingFlow
+
+	cfg        config.Config
+	listItem   int
+	entries    []settingsEntry
+	listCursor int
+
 	lastMsg string
 	lastErr error
 
@@ -107,6 +254,7 @@ func NewSettings(width, height int) SettingsModel {
 
 		savedGitlabToken:   cfg.GitlabToken,
 		gitlabTokenFromEnv: os.Getenv("GITLAB_TOKEN") != "",
+		cfg:                cfg,
 	}
 	// NOTE: writing to stderr would corrupt the alternate screen.
 	if err != nil {
@@ -126,10 +274,12 @@ func (m *SettingsModel) ConsumeBack()                { m.backPressed = false }
 func (m SettingsModel) CurrentPM() packagemanager.PM { return m.currentPM }
 
 // IsInputMode reports whether the user is typing, so q must not quit.
-func (m SettingsModel) IsInputMode() bool { return m.step == SettingsStepToken }
+func (m SettingsModel) IsInputMode() bool {
+	return m.step == SettingsStepToken || m.step == SettingsStepIdentity
+}
 
 func (m SettingsModel) Init() tea.Cmd {
-	return detectInstalledPMsCmd()
+	return tea.Batch(detectInstalledPMsCmd(), fetchTokenScopesCmd(), loadGitGlobalCmd())
 }
 
 func (m SettingsModel) Update(msg tea.Msg) (SettingsModel, tea.Cmd) {
@@ -158,6 +308,40 @@ func (m SettingsModel) Update(msg tea.Msg) (SettingsModel, tea.Cmd) {
 		}
 		m.step = SettingsStepMenu
 
+	case gitcfgScopesMsg:
+		m.scopes, m.scopesErr, m.scopesFetched = msg.scopes, msg.err, true
+
+	case settingsGitMsg:
+		m.gitName, m.gitEmail, m.gitSigning, m.gitLoaded = msg.name, msg.email, msg.signing, true
+
+	case settingsIdentitySavedMsg:
+		m.step = SettingsStepMenu
+		if msg.err != nil {
+			m.lastErr = msg.err
+			m.lastMsg = "Failed to save: " + msg.err.Error()
+			return m, loadGitGlobalCmd()
+		}
+		m.lastErr = nil
+		m.lastMsg = "Git identity saved."
+		m.gitName, m.gitEmail = m.identityInput[0], m.identityInput[1]
+
+	case settingsEntryRemovedMsg:
+		if msg.err != nil {
+			m.lastErr = msg.err
+			m.lastMsg = "Failed to remove: " + msg.err.Error()
+			break
+		}
+		m.lastErr = nil
+		m.lastMsg = "Removed " + msg.name + "."
+		if cfg, err := config.Load(); err == nil {
+			m.cfg = cfg
+		}
+		m.entries = settingsEntries(m.cfg, m.listItem)
+		m.listCursor = clamp(m.listCursor, 0, max(len(m.entries)-1, 0))
+
+	case gitcfgSigningDetectionMsg, gitcfgKeyGenMsg, gitcfgKeyDeleteMsg, gitcfgSigningDoneMsg, gitcfgGithubPushDoneMsg:
+		return m.updateSigning(msg)
+
 	case settingsTokenSavedMsg:
 		m.step = SettingsStepMenu
 		host := "GitHub"
@@ -175,6 +359,10 @@ func (m SettingsModel) Update(msg tea.Msg) (SettingsModel, tea.Cmd) {
 			m.lastErr = nil
 			m.lastMsg = host + " token saved."
 		}
+		if !msg.gitlab && msg.err == nil {
+			m.scopesFetched = false
+			return m, fetchTokenScopesCmd()
+		}
 
 	case tea.KeyMsg:
 		switch m.step {
@@ -184,6 +372,12 @@ func (m SettingsModel) Update(msg tea.Msg) (SettingsModel, tea.Cmd) {
 			return m.handlePMKey(msg)
 		case SettingsStepToken:
 			return m.handleTokenKey(msg)
+		case SettingsStepIdentity:
+			return m.handleIdentityKey(msg)
+		case SettingsStepSigning:
+			return m.updateSigning(msg)
+		case SettingsStepList:
+			return m.handleListKey(msg)
 		}
 	}
 
@@ -218,6 +412,29 @@ func (m SettingsModel) handleMenuKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 			m.tokenInput = ""
 			m.editingGitlab = m.menuCursor == settingsItemGitlabToken
 			m.step = SettingsStepToken
+		case settingsItemIdentity:
+			if !m.gitLoaded {
+				break
+			}
+			m.lastMsg = ""
+			m.lastErr = nil
+			m.identityInput = [2]string{m.gitName, m.gitEmail}
+			m.identityField = 0
+			m.step = SettingsStepIdentity
+		case settingsItemSigning, settingsItemKeys:
+			m.lastMsg = ""
+			m.lastErr = nil
+			var cmd tea.Cmd
+			m.signing, cmd = newSigningFlow("", "global", m.scopes, m.menuCursor == settingsItemKeys)
+			m.step = SettingsStepSigning
+			return m, cmd
+		case settingsItemFrozen, settingsItemFavorites, settingsItemPresets:
+			m.lastMsg = ""
+			m.lastErr = nil
+			m.listItem = m.menuCursor
+			m.entries = settingsEntries(m.cfg, m.listItem)
+			m.listCursor = 0
+			m.step = SettingsStepList
 		}
 	}
 	return m, nil
@@ -237,14 +454,79 @@ func (m SettingsModel) handleTokenKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 			m.savedToken = token
 		}
 		return m, saveTokenCmd(m.editingGitlab, token)
+	default:
+		m.tokenInput = editLine(m.tokenInput, msg)
+	}
+	return m, nil
+}
+
+// editLine applies a key to an append-only, single-line input.
+func editLine(s string, msg tea.KeyMsg) string {
+	switch msg.Type {
 	case tea.KeyBackspace:
-		if runes := []rune(m.tokenInput); len(runes) > 0 {
-			m.tokenInput = string(runes[:len(runes)-1])
+		if runes := []rune(s); len(runes) > 0 {
+			return string(runes[:len(runes)-1])
 		}
 	case tea.KeyCtrlU:
-		m.tokenInput = ""
+		return ""
 	case tea.KeyRunes, tea.KeySpace:
-		m.tokenInput += string(msg.Runes)
+		return s + string(msg.Runes)
+	}
+	return s
+}
+
+func (m SettingsModel) handleIdentityKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyEsc:
+		if m.identityField == 0 {
+			m.step = SettingsStepMenu
+		} else {
+			m.identityField--
+		}
+	case tea.KeyEnter, tea.KeyTab:
+		if m.identityField == 0 {
+			m.identityField++
+			break
+		}
+		m.identityInput[0] = strings.TrimSpace(m.identityInput[0])
+		m.identityInput[1] = strings.TrimSpace(m.identityInput[1])
+		return m, saveIdentityCmd(m.identityInput[0], m.identityInput[1])
+	default:
+		m.identityInput[m.identityField] = editLine(m.identityInput[m.identityField], msg)
+	}
+	return m, nil
+}
+
+// updateSigning runs the signing flow and returns to the menu once it is over.
+func (m SettingsModel) updateSigning(msg tea.Msg) (SettingsModel, tea.Cmd) {
+	var cmd tea.Cmd
+	m.signing, cmd = m.signing.Update(msg)
+	if m.step == SettingsStepSigning && m.signing.done() {
+		m.step = SettingsStepMenu
+		m.lastMsg, m.lastErr = m.signing.lastMsg, m.signing.lastErr
+		return m, tea.Batch(cmd, loadGitGlobalCmd())
+	}
+	return m, cmd
+}
+
+func (m SettingsModel) handleListKey(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.lastMsg = ""
+		m.lastErr = nil
+		m.step = SettingsStepMenu
+	case "up", "k":
+		if m.listCursor > 0 {
+			m.listCursor--
+		}
+	case "down", "j":
+		if m.listCursor < len(m.entries)-1 {
+			m.listCursor++
+		}
+	case "x", "delete":
+		if m.listCursor < len(m.entries) {
+			return m, removeSettingsEntryCmd(m.listItem, m.entries[m.listCursor])
+		}
 	}
 	return m, nil
 }
@@ -297,6 +579,12 @@ func (m SettingsModel) View() string {
 		return m.viewPM()
 	case SettingsStepToken:
 		return m.viewToken()
+	case SettingsStepIdentity:
+		return m.viewIdentity()
+	case SettingsStepSigning:
+		return "\n" + styles.TitleStyle.Render("  Settings › "+settingsItemNames[m.menuCursor]) + "\n\n" + m.signing.View()
+	case SettingsStepList:
+		return m.viewList()
 	default:
 		return m.viewMenu()
 	}
@@ -327,22 +615,129 @@ func (m SettingsModel) viewMenu() string {
 		return cli.MaskToken(tok)
 	}
 
-	items := []struct{ name, value string }{
-		{name: "Package manager", value: pmLabel},
-		{name: "GitHub token", value: tokenLabel(m.savedToken)},
-		{name: "GitLab token", value: tokenLabel(m.savedGitlabToken)},
+	gitValue := func(v string) string {
+		switch {
+		case !m.gitLoaded:
+			return "loading…"
+		case v == "":
+			return "not set"
+		}
+		return v
 	}
-	for i, item := range items {
-		label := fmt.Sprintf("%-18s%s", item.name, styles.DimStyle.Render(item.value+" ›"))
+	identity := m.gitName
+	if m.gitEmail != "" {
+		identity = strings.TrimSpace(identity + " <" + m.gitEmail + ">")
+	}
+	signing := "off (global)"
+	if m.gitSigning {
+		signing = "on (global)"
+	}
+	values := [settingsItemCount]string{
+		pmLabel, tokenLabel(m.savedToken), tokenLabel(m.savedGitlabToken),
+		gitValue(identity), gitValue(signing), "GPG / SSH",
+		count(len(settingsEntries(m.cfg, settingsItemFrozen))),
+		count(len(settingsEntries(m.cfg, settingsItemFavorites))),
+		count(len(m.cfg.Presets)),
+	}
+	for i, name := range settingsItemNames {
+		if title, ok := settingsSections[i]; ok {
+			if i > 0 {
+				sb.WriteString("\n")
+			}
+			sb.WriteString(styles.SubtitleStyle.Render("  "+title) + "\n")
+		}
+		label := fmt.Sprintf("%-18s%s", name, styles.DimStyle.Render(values[i]+" ›"))
 		if i == m.menuCursor {
 			fmt.Fprintf(&sb, "%s%s\n", styles.CursorStyle.Render("  ❯❯"), styles.SelectedStyle.Render(" "+label))
 		} else {
 			fmt.Fprintf(&sb, "      %s\n", styles.MutedStyle.Render(label))
 		}
+		if i == settingsItemToken {
+			sb.WriteString(styles.DimStyle.Render("        "+m.scopesLabel()) + "\n")
+		}
 	}
 
 	sb.WriteString("\n")
 	sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [↵] select   [esc] back   [q] quit") + "\n")
+	return sb.String()
+}
+
+func count(n int) string {
+	if n == 0 {
+		return "none"
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+// scopesLabel shows the scopes of the GitHub token kapi resolves, which may
+// come from GITHUB_TOKEN or gh rather than the saved one.
+func (m SettingsModel) scopesLabel() string {
+	switch {
+	case !m.scopesFetched:
+		return "scopes: checking…"
+	case m.scopesErr != nil:
+		return "scopes: " + m.scopesErr.Error()
+	}
+	mark := func(name string, ok bool) string {
+		if ok {
+			return name + " ✓"
+		}
+		return name + " ✗"
+	}
+	return "scopes: " + strings.Join([]string{
+		mark("repo", m.scopes.Repo),
+		mark("write:ssh_signing_key", m.scopes.WriteSSHSigningKey),
+		mark("write:gpg_key", m.scopes.WriteGPGKey),
+	}, "  ")
+}
+
+func (m SettingsModel) viewIdentity() string {
+	var sb strings.Builder
+	sb.WriteString("\n")
+	sb.WriteString(styles.TitleStyle.Render("  Git identity") + "\n")
+	sb.WriteString(styles.DimStyle.Render("  Global user.name and user.email, used by every commit on this machine.") + "\n")
+	sb.WriteString(styles.DimStyle.Render("  Leave a field empty to unset it.") + "\n\n")
+	for i, label := range []string{"Name:  ", "Email: "} {
+		value := m.identityInput[i]
+		if i == m.identityField {
+			value += styles.TitleStyle.Render("_")
+		}
+		fmt.Fprintf(&sb, "  %s%s\n", styles.MutedStyle.Render(label), value)
+	}
+	sb.WriteString("\n")
+	sb.WriteString(styles.MutedStyle.Render("  [↵] next / save   [ctrl+u] clear   [esc] back") + "\n")
+	return sb.String()
+}
+
+func (m SettingsModel) viewList() string {
+	var sb strings.Builder
+	sb.WriteString("\n")
+	sb.WriteString(styles.TitleStyle.Render("  Settings › "+settingsItemNames[m.listItem]) + "\n\n")
+	if m.lastMsg != "" {
+		if m.lastErr != nil {
+			sb.WriteString(styles.ErrorStyle.Render("  "+m.lastMsg) + "\n\n")
+		} else {
+			sb.WriteString(styles.SuccessStyle.Render("  "+m.lastMsg) + "\n\n")
+		}
+	}
+	if len(m.entries) == 0 {
+		sb.WriteString(styles.DimStyle.Render("  Nothing saved.") + "\n")
+	}
+	group := ""
+	for i, e := range m.entries {
+		if e.group != group {
+			group = e.group
+			sb.WriteString(styles.SubtitleStyle.Render("  "+group) + "\n")
+		}
+		line := e.name + "  " + styles.DimStyle.Render(e.detail)
+		if i == m.listCursor {
+			fmt.Fprintf(&sb, "%s%s\n", styles.CursorStyle.Render("  ❯❯"), styles.SelectedStyle.Render(" "+line))
+		} else {
+			fmt.Fprintf(&sb, "      %s\n", line)
+		}
+	}
+	sb.WriteString("\n")
+	sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [x] remove   [esc] back   [q] quit") + "\n")
 	return sb.String()
 }
 
