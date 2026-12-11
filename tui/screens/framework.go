@@ -19,6 +19,19 @@ type frameworksLoadedMsg struct {
 	err        error
 }
 
+type releasesLoadedMsg struct {
+	product  string
+	releases []trends.Release
+	err      error
+}
+
+func loadReleasesCmd(product string) tea.Cmd {
+	return func() tea.Msg {
+		rs, err := trends.Releases(context.Background(), product)
+		return releasesLoadedMsg{product: product, releases: rs, err: err}
+	}
+}
+
 type trendsLoadedMsg struct {
 	frameworkID string
 	stats       trends.Stats
@@ -47,6 +60,11 @@ type FrameworkModel struct {
 
 	all     []registry.Framework
 	visible []registry.Framework
+	// variants holds every framework of the ecosystem, variants included;
+	// all and visible only list the parents. variantIdx is the variant picked
+	// for each parent ID (0, the parent itself, when unset).
+	variants   []registry.Framework
+	variantIdx map[string]int
 
 	query  string
 	cursor int
@@ -61,6 +79,17 @@ type FrameworkModel struct {
 
 	selected registry.Framework
 	done     bool
+
+	// configuring is the version and options step of the picked framework
+	// (pending); picked marks the options toggled on. releases are the
+	// maintained cycles, releaseIdx the picked one (0, the latest).
+	configuring bool
+	pending     registry.Framework
+	optCursor   int
+	picked      map[string]bool
+	releases    []trends.Release
+	releaseIdx  int
+	releasesErr error
 
 	backPressed bool
 }
@@ -97,11 +126,61 @@ func (m FrameworkModel) Init() tea.Cmd {
 	return loadFrameworksCmd()
 }
 
+// currentFramework is the focused framework, resolved to its picked variant.
 func (m FrameworkModel) currentFramework() (registry.Framework, bool) {
 	if len(m.visible) == 0 || m.cursor >= len(m.visible) {
 		return registry.Framework{}, false
 	}
-	return m.visible[m.cursor], true
+	fw := m.visible[m.cursor]
+	if vs := registry.Variants(m.variants, fw.ID); len(vs) > 0 {
+		return vs[m.variantIdx[fw.ID]], true
+	}
+	return fw, true
+}
+
+// cycleVariant moves the focused framework's variant by delta, wrapping.
+func (m *FrameworkModel) cycleVariant(delta int) {
+	if len(m.visible) == 0 || m.cursor >= len(m.visible) {
+		return
+	}
+	id := m.visible[m.cursor].ID
+	vs := registry.Variants(m.variants, id)
+	if len(vs) == 0 {
+		return
+	}
+	if m.variantIdx == nil {
+		m.variantIdx = make(map[string]int)
+	}
+	m.variantIdx[id] = (m.variantIdx[id] + delta + len(vs)) % len(vs)
+}
+
+// applyFilter refilters the list; a framework also matches through one of
+// its variants, which then becomes the picked one ("api" finds Symfony with
+// API Platform).
+func (m *FrameworkModel) applyFilter() {
+	m.cursor = 0
+	if m.query == "" {
+		m.visible = m.all
+		return
+	}
+	m.visible = nil
+	for _, fw := range m.all {
+		if len(fuzzyFilter([]registry.Framework{fw}, m.query)) > 0 {
+			m.visible = append(m.visible, fw)
+			continue
+		}
+		for i, v := range registry.Variants(m.variants, fw.ID) {
+			v.Name = v.Variant
+			if len(fuzzyFilter([]registry.Framework{v}, m.query)) > 0 {
+				if m.variantIdx == nil {
+					m.variantIdx = make(map[string]int)
+				}
+				m.variantIdx[fw.ID] = i
+				m.visible = append(m.visible, fw)
+				break
+			}
+		}
+	}
 }
 
 func (m FrameworkModel) Update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
@@ -148,12 +227,21 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			break
 		}
 		for _, fw := range msg.frameworks {
-			if fw.Ecosystem == m.ecosystem {
+			if fw.Ecosystem != m.ecosystem {
+				continue
+			}
+			m.variants = append(m.variants, fw)
+			if fw.VariantOf == "" {
 				m.all = append(m.all, fw)
 			}
 		}
 		m.visible = m.all
 		m.cursor = 0
+
+	case releasesLoadedMsg:
+		if m.configuring && msg.product == m.pending.EOLProduct {
+			m.releases, m.releasesErr = msg.releases, msg.err
+		}
 
 	case trendsLoadedMsg:
 		if m.statsCache == nil {
@@ -168,20 +256,35 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			}
 			break
 		}
+		if m.configuring {
+			m.updateOptions(msg)
+			break
+		}
 		switch msg.String() {
 		case "esc":
 			if m.query != "" {
 				m.query = ""
-				m.visible = m.all
-				m.cursor = 0
+				m.applyFilter()
 			} else {
 				m.backPressed = true
 			}
 		case "enter":
-			if len(m.visible) > 0 {
-				m.selected = m.visible[m.cursor]
+			if fw, ok := m.currentFramework(); ok {
+				if len(fw.Options) > 0 || fw.EOLProduct != "" {
+					m.configuring, m.pending, m.optCursor, m.picked = true, fw, 0, map[string]bool{}
+					m.releases, m.releaseIdx, m.releasesErr = nil, 0, nil
+					if fw.EOLProduct != "" {
+						return m, loadReleasesCmd(fw.EOLProduct)
+					}
+					break
+				}
+				m.selected = fw
 				m.done = true
 			}
+		case "left":
+			m.cycleVariant(-1)
+		case "right":
+			m.cycleVariant(1)
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
@@ -194,19 +297,112 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			if len(m.query) > 0 {
 				runes := []rune(m.query)
 				m.query = string(runes[:len(runes)-1])
-				m.visible = fuzzyFilter(m.all, m.query)
-				m.cursor = 0
+				m.applyFilter()
 			}
 		default:
 			if len(msg.Runes) > 0 {
 				m.query += string(msg.Runes)
-				m.visible = fuzzyFilter(m.all, m.query)
-				m.cursor = 0
+				m.applyFilter()
 			}
 		}
 	}
 
 	return m, nil
+}
+
+func (m *FrameworkModel) updateOptions(msg tea.KeyMsg) {
+	opts := m.pending.Options
+	switch msg.String() {
+	case "esc":
+		m.configuring = false
+	case "up", "k":
+		if m.optCursor > 0 {
+			m.optCursor--
+		}
+	case "down", "j":
+		if m.optCursor < len(opts)-1 {
+			m.optCursor++
+		}
+	case "left", "right":
+		if n := len(m.releases); n > 0 {
+			delta := 1
+			if msg.String() == "left" {
+				delta = -1
+			}
+			m.releaseIdx = (m.releaseIdx + delta + n) % n
+		}
+	case " ":
+		if len(opts) > 0 {
+			id := opts[m.optCursor].ID
+			m.picked[id] = !m.picked[id]
+		}
+	case "enter":
+		fw := m.pending
+		fw.Version = ""
+		// NOTE: the first cycle is the latest one: leaving the version empty
+		// keeps the initializer's own latest instead of pinning it.
+		if m.releaseIdx > 0 && m.releaseIdx < len(m.releases) {
+			fw.Version = m.releases[m.releaseIdx].Cycle
+		}
+		fw.Chosen = nil
+		for _, o := range opts {
+			if m.picked[o.ID] {
+				fw.Chosen = append(fw.Chosen, o.ID)
+			}
+		}
+		m.selected, m.done, m.configuring = fw, true, false
+	}
+}
+
+func (m FrameworkModel) renderOptions() string {
+	var sb strings.Builder
+	if m.pending.EOLProduct != "" {
+		sb.WriteString(styles.MutedStyle.Render(" Version  ") + m.releaseLabel() + "\n\n")
+	}
+	if len(m.pending.Options) == 0 {
+		return sb.String()
+	}
+	sb.WriteString(styles.MutedStyle.Render(" Options passed to the initializer") + "\n\n")
+	for i, o := range m.pending.Options {
+		box := "[ ]"
+		if m.picked[o.ID] {
+			box = "[x]"
+		}
+		line := " " + box + " " + o.Label
+		args := styles.DimStyle.Render("  " + strings.Join(o.Args, " "))
+		if i == m.optCursor {
+			fmt.Fprintf(&sb, "%s%s%s\n", styles.CursorStyle.Render(" ❯❯"), styles.SelectedStyle.Render(line), args)
+		} else {
+			fmt.Fprintf(&sb, "    %s%s\n", styles.DimStyle.Render(line), args)
+		}
+	}
+	sb.WriteString("\n" + styles.DimStyle.Render(" Unchecked options are left to the initializer's own questions.") + "\n")
+	return sb.String()
+}
+
+func (m FrameworkModel) releaseLabel() string {
+	switch {
+	case m.releasesErr != nil:
+		return styles.DimStyle.Render("latest (release list unavailable)")
+	case m.releases == nil:
+		return styles.DimStyle.Render("loading…")
+	case len(m.releases) == 0:
+		return styles.DimStyle.Render("latest")
+	}
+	r := m.releases[m.releaseIdx]
+	name := r.Cycle
+	if m.releaseIdx == 0 {
+		name = "latest (" + r.Cycle + ")"
+	}
+	details := []string{}
+	if r.LTS {
+		details = append(details, "LTS")
+	}
+	if r.EOL != "" {
+		details = append(details, "supported until "+r.EOL)
+	}
+	return styles.SelectedStyle.Render("‹ "+name+" ›") +
+		styles.DimStyle.Render("  "+strings.Join(details, " · "))
 }
 
 func layoutWidths(totalWidth int) (listWidth, panelWidth int) {
@@ -249,6 +445,9 @@ func (m FrameworkModel) View() string {
 	boxHeight := 13
 
 	leftCol := m.renderList(listWidth)
+	if m.configuring {
+		leftCol = m.renderOptions()
+	}
 	rightCol := m.renderStats()
 
 	leftStyle := lipgloss.NewStyle().
@@ -277,11 +476,25 @@ func (m FrameworkModel) View() string {
 
 	sb.WriteString(box + "\n\n")
 
-	var hints string
+	if m.configuring {
+		hints := "  "
+		if len(m.pending.Options) > 0 {
+			hints += "[↑↓] navigate   [space] toggle   "
+		}
+		if len(m.releases) > 1 {
+			hints += "[←→] version   "
+		}
+		sb.WriteString(styles.MutedStyle.Render(hints+"[↵] continue   [esc] back   [ctrl+c] quit") + "\n")
+		return sb.String()
+	}
+	hints := "  [↑↓] navigate   "
+	if fw, ok := m.currentFramework(); ok && fw.Variant != "" {
+		hints += "[←→] variant   "
+	}
 	if m.query != "" {
-		hints = "  [↑↓] navigate   [↵] select   [esc] clear   [ctrl+c] quit"
+		hints += "[↵] select   [esc] clear   [ctrl+c] quit"
 	} else {
-		hints = "  [↑↓] navigate   [↵] select   [esc] back   [ctrl+c] quit"
+		hints += "[↵] select   [esc] back   [ctrl+c] quit"
 	}
 	sb.WriteString(styles.MutedStyle.Render(hints) + "\n")
 
@@ -327,12 +540,16 @@ func (m FrameworkModel) renderList(listWidth int) string {
 
 	for i, fw := range m.visible[windowStart:windowEnd] {
 		absIdx := windowStart + i
+		variant := ""
+		if vs := registry.Variants(m.variants, fw.ID); len(vs) > 0 {
+			variant = styles.MutedStyle.Render("  ‹" + vs[m.variantIdx[fw.ID]].Variant + "›")
+		}
 		if absIdx == m.cursor {
 			cur := styles.CursorStyle.Render(" ❯❯")
 			label := styles.SelectedStyle.Render(" " + fw.Name)
-			fmt.Fprintf(&sb, "%s%s\n", cur, label)
+			fmt.Fprintf(&sb, "%s%s%s\n", cur, label, variant)
 		} else {
-			fmt.Fprintf(&sb, "    %s\n", styles.DimStyle.Render(fw.Name))
+			fmt.Fprintf(&sb, "    %s%s\n", styles.DimStyle.Render(fw.Name), variant)
 		}
 	}
 
@@ -352,6 +569,16 @@ func (m FrameworkModel) renderStats() string {
 	var sb strings.Builder
 
 	sb.WriteString(styles.TitleStyle.Render(fw.Name) + "\n")
+	if fw.Variant != "" {
+		parent := fw.ID
+		if fw.VariantOf != "" {
+			parent = fw.VariantOf
+		}
+		n := len(registry.Variants(m.variants, parent))
+		sb.WriteString(styles.MutedStyle.Render("Variant  ") +
+			styles.SelectedStyle.Render("‹ "+fw.Variant+" ›") +
+			styles.DimStyle.Render(fmt.Sprintf("  %d/%d", m.variantIdx[parent]+1, n)) + "\n")
+	}
 	sb.WriteString(styles.DimStyle.Render(fw.Description) + "\n")
 
 	if len(fw.Tags) > 0 {

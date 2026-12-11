@@ -3,8 +3,10 @@ package registry
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -28,6 +30,112 @@ type Framework struct {
 	// Detect lists the dependencies that identify an existing project using
 	// this framework; all must be present, "a|b" accepts either.
 	Detect []string `json:"detect,omitempty"`
+	// VariantOf names the framework this entry is a variant of (another
+	// skeleton or language of the same framework): the Framework screen
+	// offers it under its parent instead of listing it. Empty display and
+	// stats fields are inherited from the parent.
+	VariantOf string `json:"variant_of,omitempty"`
+	// Variant labels the entry among its framework's variants ("TypeScript").
+	Variant string `json:"variant,omitempty"`
+	// Options are creation toggles passed to the initializer; they are not
+	// inherited, each variant has its own initializer.
+	Options []Option `json:"options,omitempty"`
+	// EOLProduct is the endoflife.date product listing the release cycles
+	// this entry can be created at; empty when only the latest is offered.
+	// Not inherited: a variant's initializer may not take a version.
+	EOLProduct string `json:"eol_product,omitempty"`
+
+	// Chosen lists the IDs of the options picked for this project; it is a
+	// selection, not registry data.
+	Chosen []string `json:"-"`
+	// Version is the release cycle picked for this project ("7.4", "12");
+	// empty means the latest. It is a selection, not registry data.
+	Version string `json:"-"`
+}
+
+// Option is a creation toggle: its Args are appended to the initializer's
+// command line when it is chosen.
+type Option struct {
+	ID    string   `json:"id"`
+	Label string   `json:"label"`
+	Args  []string `json:"args"`
+}
+
+// Label is the framework name with its variant and chosen options, for
+// summaries.
+func (f Framework) Label() string {
+	label := f.Name
+	if f.Version != "" {
+		label += " " + f.Version
+	}
+	if f.Variant != "" {
+		label += " · " + f.Variant
+	}
+	var opts []string
+	for _, o := range f.chosenOptions() {
+		opts = append(opts, o.Label)
+	}
+	if len(opts) > 0 {
+		label += " (" + strings.Join(opts, ", ") + ")"
+	}
+	return label
+}
+
+// OptionArgs returns the arguments of the chosen options, in registry order.
+func (f Framework) OptionArgs() []string {
+	var args []string
+	for _, o := range f.chosenOptions() {
+		args = append(args, o.Args...)
+	}
+	return args
+}
+
+func (f Framework) chosenOptions() []Option {
+	var out []Option
+	for _, o := range f.Options {
+		if slices.Contains(f.Chosen, o.ID) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// Choose sets the chosen options, rejecting IDs the framework does not have.
+func (f *Framework) Choose(ids []string) error {
+	for _, id := range ids {
+		if !slices.ContainsFunc(f.Options, func(o Option) bool { return o.ID == id }) {
+			var known []string
+			for _, o := range f.Options {
+				known = append(known, o.ID)
+			}
+			if len(known) == 0 {
+				return fmt.Errorf("%s has no options", f.ID)
+			}
+			return fmt.Errorf("unknown option %q for %s: use %s", id, f.ID, strings.Join(known, ", "))
+		}
+	}
+	f.Chosen = ids
+	return nil
+}
+
+// Variants returns the parent framework followed by its variants, in
+// registry order; a framework without variants yields nothing.
+func Variants(all []Framework, parentID string) []Framework {
+	var out []Framework
+	for _, f := range all {
+		if f.VariantOf == parentID {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	for _, f := range all {
+		if f.ID == parentID {
+			return append([]Framework{f}, out...)
+		}
+	}
+	return nil
 }
 
 type registryPayload struct {
@@ -39,7 +147,38 @@ func Load() ([]Framework, error) {
 	if err := json.Unmarshal(embeddedData, &payload); err != nil {
 		return nil, err
 	}
+	byID := make(map[string]Framework, len(payload.Frameworks))
+	for _, f := range payload.Frameworks {
+		byID[f.ID] = f
+	}
+	for i, f := range payload.Frameworks {
+		if f.VariantOf != "" {
+			payload.Frameworks[i] = inherit(f, byID[f.VariantOf])
+		}
+	}
 	return payload.Frameworks, nil
+}
+
+// inherit fills the display and stats fields a variant leaves empty. Detect,
+// Interactive and PackageManager are not inherited: they describe how this
+// variant is created and recognized.
+func inherit(v, parent Framework) Framework {
+	fill := func(dst *string, src string) {
+		if *dst == "" {
+			*dst = src
+		}
+	}
+	fill(&v.Name, parent.Name)
+	fill(&v.Ecosystem, parent.Ecosystem)
+	fill(&v.Type, parent.Type)
+	fill(&v.Description, parent.Description)
+	fill(&v.NpmPackage, parent.NpmPackage)
+	fill(&v.PackagistPackage, parent.PackagistPackage)
+	fill(&v.GithubRepo, parent.GithubRepo)
+	if v.Tags == nil {
+		v.Tags = parent.Tags
+	}
+	return v
 }
 
 // DetectProjectFramework returns the framework of the project in dir for the
