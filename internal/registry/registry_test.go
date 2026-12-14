@@ -3,6 +3,7 @@ package registry
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -84,9 +85,54 @@ func TestLoad_FrameworksCanBeDetected(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range frameworks {
-		if f.ID != "vanilla-php" && len(f.Detect) == 0 {
+		// NOTE: a variant without its own rule is detected as its framework.
+		if f.ID != "vanilla-php" && f.VariantOf == "" && len(f.Detect) == 0 {
 			t.Errorf("framework %q has no detect rule", f.ID)
 		}
+	}
+}
+
+func TestLoad_Variants(t *testing.T) {
+	frameworks, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]Framework{}
+	for _, f := range frameworks {
+		ids[f.ID] = f
+	}
+	for _, f := range frameworks {
+		if f.VariantOf == "" {
+			continue
+		}
+		parent, ok := ids[f.VariantOf]
+		switch {
+		case !ok:
+			t.Errorf("variant %q: unknown parent %q", f.ID, f.VariantOf)
+		case parent.VariantOf != "":
+			t.Errorf("variant %q: parent %q is itself a variant", f.ID, parent.ID)
+		case parent.Variant == "" || f.Variant == "":
+			t.Errorf("variant %q and its parent need a variant label", f.ID)
+		}
+	}
+
+	js := ids["react-vite-js"]
+	if js.Name != "React" || js.Ecosystem != "js" || js.NpmPackage != "react" || js.Label() != "React · JavaScript" {
+		t.Errorf("react-vite-js does not inherit from react-vite: %+v", js)
+	}
+	if ids["api-platform"].PackagistPackage != "api-platform/core" {
+		t.Error("a variant's own fields must win over the parent's")
+	}
+
+	got := []string{}
+	for _, f := range Variants(frameworks, "symfony") {
+		got = append(got, f.ID)
+	}
+	if strings.Join(got, ",") != "symfony,symfony-skeleton,api-platform" {
+		t.Errorf("Variants(symfony) = %v", got)
+	}
+	if Variants(frameworks, "slim") != nil {
+		t.Error("a framework without variants has none")
 	}
 }
 

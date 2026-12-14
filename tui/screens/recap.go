@@ -269,7 +269,7 @@ func (m RecapModel) View() string {
 
 	rows := []recapRow{
 		{section: RECAP_SECTION_FOLDER, label: "Directory", value: truncatePath(m.dir)},
-		{section: RECAP_SECTION_FRAMEWORK, label: "Framework", value: m.framework.Name},
+		{section: RECAP_SECTION_FRAMEWORK, label: "Framework", value: m.framework.Label()},
 		{section: RECAP_SECTION_PACKAGES, label: "Packages", value: m.packagesValue()},
 		{section: RECAP_SECTION_GIT, label: "Git", value: m.gitCfg.Summary()},
 		{section: RECAP_SECTION_EXTRAS, label: "Extra files", value: m.extras.Summary()},
