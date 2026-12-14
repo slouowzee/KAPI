@@ -705,22 +705,21 @@ func (a App) FinalDir() string { return a.cdDir }
 func (a App) ConfigError() error { return a.configErr }
 
 func (a App) startBrowse(eco ecosystem.Ecosystem) (App, tea.Cmd) {
-	fw := browseFallbackFramework(eco)
-	// NOTE: using the real framework keeps its favorites and suggestions.
-	if detected, ok := registry.DetectProjectFramework(a.selectedDir, fw.Ecosystem); ok {
-		fw = detected
-	}
+	fw := screens.ProjectFramework(a.selectedDir, eco)
 	a.selectedFramework = fw
 	a.screen = ScreenPackages
-	a.packages = screens.NewPackages(a.width, a.height, fw, a.selectedDir).WithConfirmLabel("install")
+	a.packages = screens.NewPackages(a.width, a.height, fw, a.selectedDir).
+		WithConfirmLabel("apply").
+		WithInstalled(registry.ProjectDependencies(a.selectedDir, fw.Ecosystem)).
+		WithoutCompatCheck()
 	return a, a.packages.Init()
 }
 
-// installBrowsedPackages installs the cart into the current project with the
-// package manager its lockfile points to.
+// installBrowsedPackages applies the confirmed changes to the current project
+// with the package manager its lockfile points to.
 func (a App) installBrowsedPackages() (App, tea.Cmd) {
-	cart := a.packages.SelectedPackages()
-	if len(cart) == 0 {
+	install, remove := a.packages.BrowseChanges()
+	if len(install) == 0 && len(remove) == 0 {
 		a.browseMode = false
 		a.screen = ScreenWelcome
 		return a, nil
@@ -734,7 +733,7 @@ func (a App) installBrowsedPackages() (App, tea.Cmd) {
 		a.packages = a.packages.WithStatus("Cannot install: " + issues[0].Message)
 		return a, nil
 	}
-	steps := scaffold.InstallPlan(a.selectedDir, a.selectedFramework, cart, pm)
+	steps := scaffold.InstallPlan(a.selectedDir, a.selectedFramework, install, remove, pm)
 	a.screen = ScreenExec
 	a.exec = screens.NewInstallExec(a.width, a.height, toExecSteps(steps))
 	return a, a.exec.Init()
@@ -749,15 +748,4 @@ func toExecSteps(steps []scaffold.Step) []screens.ExecStep {
 		execSteps[i] = screens.ExecStep{Label: s.Label, Cmd: s.Cmd, Fn: s.Fn, StreamFn: s.StreamFn}
 	}
 	return execSteps
-}
-
-func browseFallbackFramework(eco ecosystem.Ecosystem) registry.Framework {
-	switch eco {
-	case ecosystem.ECOSYSTEM_PHP:
-		return registry.Framework{ID: "vanilla-php", Name: "PHP project", Ecosystem: "php"}
-	case ecosystem.ECOSYSTEM_JS, ecosystem.ECOSYSTEM_BOTH:
-		return registry.Framework{ID: "vanilla-vite", Name: "JS project", Ecosystem: "js"}
-	default:
-		return registry.Framework{ID: "vanilla-vite", Name: "project", Ecosystem: "js"}
-	}
 }

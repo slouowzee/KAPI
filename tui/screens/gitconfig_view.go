@@ -2,7 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/slouowzee/kapi/tui/styles"
@@ -25,7 +24,6 @@ const (
 	GITCFG_STEP_SIGNING_DETECTING
 	GITCFG_STEP_SIGNING_STATUS
 	GITCFG_STEP_SIGNING_FORMAT
-	GITCFG_STEP_SIGNING_SCOPE
 	GITCFG_STEP_SIGNING_KEY
 	GITCFG_STEP_SIGNING_PUSH_GITHUB
 	GITCFG_STEP_EXECUTING
@@ -35,6 +33,11 @@ const (
 	GITCFG_STEP_MANAGE_LIST
 	GITCFG_STEP_MANAGE_CONFIRM_DELETE
 	GITCFG_STEP_MANAGE_PUSH_GITHUB
+
+	// GITCFG_STEP_SIGNING_FLOW hands the keys to the signing flow.
+	GITCFG_STEP_SIGNING_FLOW
+	GITCFG_STEP_FILES
+	GITCFG_STEP_FILES_CONFIRM
 )
 
 const (
@@ -42,16 +45,11 @@ const (
 	GITCFG_ACTION_COLLAB
 	GITCFG_ACTION_CI
 	GITCFG_ACTION_SIGNING
-	GITCFG_ACTION_MANAGE_KEYS
+	GITCFG_ACTION_FILES
 	GITCFG_ACTION_BACK
 )
 
 var ciOptions = []string{"GitHub Actions", "GitLab CI", "None"}
-
-const signingGenSentinel = "__generate__"
-
-var signingFormats = []string{"GPG", "SSH"}
-var signingScopes = []string{"Local", "Global", "Both"}
 
 type collabState struct {
 	hasBranchDev      bool
@@ -230,73 +228,12 @@ labels: enhancement
 `
 }
 
-// signingKeyLabel returns the display label for the key type based on format.
-func signingKeyLabel(format string) string {
-	if format == "ssh" {
-		return "SSH public key"
-	}
-	return "GPG key fingerprint"
-}
-
-// renderKeyEntries renders a list of signing/manage key entries with cursor.
-// genLabel is the label shown for the signingGenSentinel entry.
-func (m GitConfigModel) renderKeyEntries(keys []string, cursor int, format, genLabel string) string {
-	var sb strings.Builder
-	for i, k := range keys {
-		var display string
-		if k == signingGenSentinel {
-			sb.WriteString("\n")
-			display = genLabel
-		} else if format == "ssh" {
-			display = filepath.Base(k)
-		} else {
-			display = k
-			if len(display) > 16 {
-				display = display[len(display)-16:]
-			}
-		}
-		if i == cursor {
-			fmt.Fprintf(&sb, "%s%s\n", styles.CursorStyle.Render("    ❯❯ "), styles.SelectedStyle.Render(display))
-		} else {
-			fmt.Fprintf(&sb, "       %s\n", styles.DimStyle.Render(display))
-		}
-	}
-	return sb.String()
-}
-
-// renderFormatList renders the GPG/SSH format selector.
-// cursor is the currently selected index, avail indicates which formats are available.
-func (m GitConfigModel) renderFormatList(cursor int, avail []bool) string {
-	var sb strings.Builder
-	formatUnavail := []string{"(gpg not found in PATH)", "(ssh-keygen not found in PATH)"}
-	for i, opt := range signingFormats {
-		switch {
-		case !avail[i] && i == cursor:
-			fmt.Fprintf(&sb, "%s%s %s\n",
-				styles.CursorStyle.Render("    ❯❯ "),
-				styles.DimStyle.Render(opt),
-				styles.DimStyle.Render(formatUnavail[i]),
-			)
-		case !avail[i]:
-			fmt.Fprintf(&sb, "       %s %s\n",
-				styles.DimStyle.Render(opt),
-				styles.DimStyle.Render(formatUnavail[i]),
-			)
-		case i == cursor:
-			fmt.Fprintf(&sb, "%s%s\n", styles.CursorStyle.Render("    ❯❯ "), styles.SelectedStyle.Render(opt))
-		default:
-			fmt.Fprintf(&sb, "       %s\n", styles.DimStyle.Render(opt))
-		}
-	}
-	return sb.String()
-}
-
 func (m GitConfigModel) View() string {
 	var sb strings.Builder
 
 	sb.WriteString("\n")
-	sb.WriteString(styles.TitleStyle.Render("  Git Configuration") + "\n")
-	sb.WriteString(styles.DimStyle.Render("  Manage version control for the current repository") + "\n")
+	sb.WriteString(styles.TitleStyle.Render("  Current project") + "\n")
+	sb.WriteString(styles.DimStyle.Render("  Manage the repository in the current directory") + "\n")
 	sb.WriteString("\n")
 
 	if m.detecting {
@@ -464,119 +401,18 @@ func (m GitConfigModel) View() string {
 		sb.WriteString("\n")
 		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] select   [esc] back   [q] quit") + "\n")
 
-	case GITCFG_STEP_EXECUTING, GITCFG_STEP_SIGNING_PUSH_GITHUB, GITCFG_STEP_MANAGE_PUSH_GITHUB:
+	case GITCFG_STEP_EXECUTING:
 		sb.WriteString(styles.DimStyle.Render("  "+m.execMsg) + "\n")
 		sb.WriteString("\n")
 
-	case GITCFG_STEP_SIGNING_DETECTING:
-		sb.WriteString(styles.DimStyle.Render("  Detecting signing configuration...") + "\n")
-		sb.WriteString("\n")
+	case GITCFG_STEP_SIGNING_FLOW:
+		sb.WriteString(m.signing.View())
 
-	case GITCFG_STEP_SIGNING_STATUS:
-		sb.WriteString(styles.SelectedStyle.Render("  Commit signing — current state:") + "\n")
-		sb.WriteString("\n")
-		if m.signingLocalActive {
-			sb.WriteString(styles.SuccessStyle.Render("  ✓ Local signing enabled") + "\n")
-		} else {
-			sb.WriteString(styles.DimStyle.Render("  ✗ Local signing disabled") + "\n")
-		}
-		if m.signingGlobalActive {
-			sb.WriteString(styles.SuccessStyle.Render("  ✓ Global signing enabled") + "\n")
-		} else {
-			sb.WriteString(styles.DimStyle.Render("  ✗ Global signing disabled") + "\n")
-		}
-		sb.WriteString("\n")
-		gpgCount := len(m.signingGPGKeys)
-		sshCount := len(m.signingSSHKeys)
-		if m.signingGPGAvailable {
-			sb.WriteString(styles.DimStyle.Render(fmt.Sprintf("  GPG keys: %d", gpgCount)) + "\n")
-		} else {
-			sb.WriteString(styles.DimStyle.Render("  GPG: not available (gpg not found in PATH)") + "\n")
-		}
-		if m.signingSSHKeygenAvail {
-			sb.WriteString(styles.DimStyle.Render(fmt.Sprintf("  SSH keys: %d", sshCount)) + "\n")
-		} else {
-			sb.WriteString(styles.DimStyle.Render("  SSH: not available (ssh-keygen not found in PATH)") + "\n")
-		}
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [enter] configure   [esc] back   [q] quit") + "\n")
+	case GITCFG_STEP_FILES:
+		sb.WriteString(m.files.View())
 
-	case GITCFG_STEP_SIGNING_FORMAT:
-		sb.WriteString(styles.SelectedStyle.Render("  Signing format:") + "\n")
-		avail := []bool{m.signingGPGAvailable, m.signingSSHKeygenAvail}
-		sb.WriteString(m.renderFormatList(m.signingFormatCursor, avail))
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] select   [esc] back   [q] quit") + "\n")
-
-	case GITCFG_STEP_SIGNING_SCOPE:
-		sb.WriteString(styles.SelectedStyle.Render("  Apply signing to:") + "\n")
-		for i, opt := range signingScopes {
-			if i == m.signingScopeCursor {
-				fmt.Fprintf(&sb, "%s%s\n", styles.CursorStyle.Render("    ❯❯ "), styles.SelectedStyle.Render(opt))
-			} else {
-				fmt.Fprintf(&sb, "       %s\n", styles.DimStyle.Render(opt))
-			}
-		}
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] select   [esc] back   [q] quit") + "\n")
-
-	case GITCFG_STEP_SIGNING_KEY:
-		keys := m.signingKeys()
-		label := signingKeyLabel(m.signingFormat)
-		genLabel := "Generate a new GPG key  (gpg --gen-key)"
-		if m.signingFormat == "ssh" {
-			genLabel = "Generate a new SSH key  (ssh-keygen -t ed25519)"
-		}
-		sb.WriteString(styles.SelectedStyle.Render("  Select "+label+":") + "\n")
-		sb.WriteString(m.renderKeyEntries(keys, m.signingKeyCursor, m.signingFormat, genLabel))
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] select/generate   [esc] back   [q] quit") + "\n")
-
-	case GITCFG_STEP_MANAGE_DETECTING:
-		sb.WriteString(styles.DimStyle.Render("  Detecting signing configuration...") + "\n")
-		sb.WriteString("\n")
-
-	case GITCFG_STEP_MANAGE_FORMAT:
-		sb.WriteString(styles.SelectedStyle.Render("  Manage keys - Format:") + "\n")
-		avail := []bool{m.signingGPGAvailable, m.signingSSHKeygenAvail}
-		sb.WriteString(m.renderFormatList(m.manageFormatCursor, avail))
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] select   [esc] back   [q] quit") + "\n")
-
-	case GITCFG_STEP_MANAGE_LIST:
-		keys := m.manageKeysList()
-		label := signingKeyLabel(m.manageFormat)
-		genLabel := "Generate a new GPG key  (gpg --gen-key)"
-		if m.manageFormat == "ssh" {
-			genLabel = "Generate a new SSH key  (ssh-keygen -t ed25519)"
-		}
-		sb.WriteString(styles.SelectedStyle.Render("  Manage "+label+"s:") + "\n")
-		sb.WriteString(m.renderKeyEntries(keys, m.manageListCursor, m.manageFormat, genLabel))
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] push to github/generate   [x] delete key   [esc] back   [q] quit") + "\n")
-
-	case GITCFG_STEP_MANAGE_CONFIRM_DELETE:
-		sb.WriteString(styles.ErrorStyle.Render("  Are you sure you want to delete this key from your machine?") + "\n")
-		label := m.manageKeyToDelete
-		if m.manageFormat == "ssh" {
-			label = filepath.Base(label)
-		}
-		display := label
-		if m.manageFormat == "gpg" && len(label) > 16 {
-			display = label[len(label)-16:]
-		}
-		sb.WriteString(styles.DimStyle.Render("    "+display) + "\n\n")
-
-		opts := []string{"No, keep it", "Yes, delete it"}
-		for i, opt := range opts {
-			if i == m.manageDeleteCursor {
-				fmt.Fprintf(&sb, "%s%s\n", styles.CursorStyle.Render("    ❯❯ "), styles.SelectedStyle.Render(opt))
-			} else {
-				fmt.Fprintf(&sb, "       %s\n", styles.DimStyle.Render(opt))
-			}
-		}
-		sb.WriteString("\n")
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [enter] select   [esc] back   [q] quit") + "\n")
+	case GITCFG_STEP_FILES_CONFIRM:
+		sb.WriteString(m.viewFilesConfirm())
 	}
 
 	return sb.String()

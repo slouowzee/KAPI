@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/slouowzee/kapi/internal/config"
 	"github.com/slouowzee/kapi/internal/packages"
 	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/internal/trends"
 	"github.com/slouowzee/kapi/tui/styles"
 )
 
@@ -45,13 +47,83 @@ type defaultsLoadedMsg struct {
 	results []packages.Package
 }
 
-func loadDefaultsCmd(frameworkID string, isPhp bool) tea.Cmd {
+func loadDefaultsCmd(fw registry.Framework, isPhp bool) tea.Cmd {
 	return func() tea.Msg {
-		names, ok := packages.DefaultsByFramework[frameworkID]
-		if !ok || len(names) == 0 {
+		names, ok := packages.DefaultsByFramework[fw.ID]
+		if !ok {
+			// NOTE: a variant without its own list shares its framework's.
+			names = packages.DefaultsByFramework[fw.VariantOf]
+		}
+		if len(names) == 0 {
 			return defaultsLoadedMsg{}
 		}
 		return defaultsLoadedMsg{results: packages.FetchDefaults(context.Background(), names, isPhp)}
+	}
+}
+
+type coreVersionsMsg struct {
+	versions map[string]string
+}
+
+// loadCoreVersionsCmd resolves the version the project gets of the packages
+// identifying its framework (laravel/framework → the latest 12.x), from the
+// release cycles picked on the Framework screen.
+func loadCoreVersionsCmd(fw registry.Framework) tea.Cmd {
+	return func() tea.Msg {
+		releases, err := trends.Releases(context.Background(), fw.EOLProduct)
+		if err != nil || len(releases) == 0 {
+			return coreVersionsMsg{}
+		}
+		version := releases[0].Latest
+		for _, r := range releases {
+			if r.Cycle == fw.Version {
+				version = r.Latest
+			}
+		}
+		// NOTE: a variant is identified by its framework's own package
+		// (API Platform's cycle is Symfony's, not api-platform/core's).
+		root := fw
+		if all, err := registry.Load(); err == nil && fw.VariantOf != "" {
+			for _, f := range all {
+				if f.ID == fw.VariantOf {
+					root = f
+				}
+			}
+		}
+		if len(root.Detect) == 0 {
+			return coreVersionsMsg{}
+		}
+		versions := map[string]string{}
+		for _, name := range strings.Split(root.Detect[0], "|") {
+			versions[name] = version
+			for _, related := range coreFamilies[name] {
+				versions[related] = version
+			}
+		}
+		return coreVersionsMsg{versions: versions}
+	}
+}
+
+// coreFamilies are the packages released in lockstep with a framework
+// package: libraries usually require those rather than the framework itself
+// (Filament requires illuminate/support). "illuminate/" covers the vendor;
+// Symfony is listed by name, its vendor also ships independently versioned
+// packages (polyfills, contracts, Flex).
+var coreFamilies = map[string][]string{
+	"laravel/framework":        {"illuminate/"},
+	"symfony/framework-bundle": {"symfony/http-kernel", "symfony/dependency-injection", "symfony/config", "symfony/http-foundation", "symfony/console"},
+}
+
+type compatMsg struct {
+	name   string
+	compat packages.Compat
+	err    error
+}
+
+func checkCompatCmd(name string, isPhp bool, core map[string]string) tea.Cmd {
+	return func() tea.Msg {
+		c, err := packages.CheckCompat(context.Background(), name, isPhp, core)
+		return compatMsg{name: name, compat: c, err: err}
 	}
 }
 
@@ -206,6 +278,75 @@ type PackagesModel struct {
 	// Note input
 	inputNote  bool
 	noteBuffer string
+
+	// installed lists the project's dependencies when browsing an existing
+	// project (nil in the wizard): the cart then is the wanted state, and
+	// confirming applies the difference.
+	installed []registry.Dependency
+	// versionPicks holds the version chosen for installed packages.
+	versionPicks map[string]string
+	// pickingInstalled makes the version picker change an installed package
+	// instead of freezing it.
+	pickingInstalled bool
+	confirmDiff      bool
+	// confirmApply focuses "apply"; removals are destructive, so cancel is the default.
+	confirmApply bool
+	// noCompat turns the compatibility check off (browsing an existing
+	// project, whose framework version is not the latest one known).
+	// coreVersions are the framework packages and the versions the project
+	// gets; compat holds the result per cart package, compatPending the
+	// checks in flight.
+	noCompat      bool
+	coreVersions  map[string]string
+	compat        map[string]packages.Compat
+	compatPending map[string]bool
+}
+
+func (m PackagesModel) compatMark(name string) string {
+	if m.compatWarning(name) == "" {
+		return ""
+	}
+	return styles.SubtitleStyle.Render(" ⚠")
+}
+
+// WithoutCompatCheck disables the framework compatibility warnings.
+func (m PackagesModel) WithoutCompatCheck() PackagesModel {
+	m.noCompat = true
+	return m
+}
+
+// requestCartCompat checks the cart packages not checked yet, once the core
+// versions are known.
+func (m *PackagesModel) requestCartCompat() tea.Cmd {
+	if m.noCompat || len(m.coreVersions) == 0 {
+		return nil
+	}
+	if m.compatPending == nil {
+		m.compatPending = map[string]bool{}
+	}
+	var cmds []tea.Cmd
+	for _, p := range m.cart {
+		if m.compatPending[p.Name] {
+			continue
+		}
+		m.compatPending[p.Name] = true
+		cmds = append(cmds, checkCompatCmd(p.Name, m.isPhp, m.coreVersions))
+	}
+	return tea.Batch(cmds...)
+}
+
+// compatWarning describes why the focused package may not install, "" when
+// it is compatible or unchecked.
+func (m PackagesModel) compatWarning(name string) string {
+	c, ok := m.compat[name]
+	if !ok || c.OK {
+		return ""
+	}
+	msg := "⚠ latest needs " + c.Core + " " + c.Constraint
+	if c.Suggest != "" {
+		return msg + ", " + c.Suggest + " fits"
+	}
+	return msg + ", no release fits"
 }
 
 func NewPackages(width, height int, framework registry.Framework, targetDir string) PackagesModel {
@@ -275,6 +416,99 @@ func (m PackagesModel) WithConfirmLabel(label string) PackagesModel {
 	return m
 }
 
+// WithInstalled shows the project's dependencies as checked; unchecking one
+// removes it and picking another version changes it.
+func (m PackagesModel) WithInstalled(deps []registry.Dependency) PackagesModel {
+	// NOTE: non-nil even without dependencies: it marks browse mode.
+	m.installed = append([]registry.Dependency{}, deps...)
+	m.versionPicks = make(map[string]string)
+	m.cart = nil
+	for _, d := range deps {
+		m.cart = append(m.cart, packages.Package{Name: d.Name, Dev: d.Dev})
+	}
+	return m
+}
+
+func (m PackagesModel) installedDep(name string) (registry.Dependency, bool) {
+	for _, d := range m.installed {
+		if d.Name == name {
+			return d, true
+		}
+	}
+	return registry.Dependency{}, false
+}
+
+// isLocked reports whether name is an installed package identifying the
+// project's framework, which cannot be removed.
+func (m PackagesModel) isLocked(name string) bool {
+	_, ok := m.installedDep(name)
+	return ok && m.framework.Identifies(name)
+}
+
+// installedSuffix renders the installed version, chosen version and lock
+// marker shown next to an installed package.
+func (m PackagesModel) installedSuffix(name string) string {
+	d, ok := m.installedDep(name)
+	if !ok {
+		return ""
+	}
+	out := " " + styles.MutedStyle.Render(installedVersion(d))
+	if v := m.versionPicks[name]; v != "" {
+		out += styles.SubtitleStyle.Render(" → " + v)
+	}
+	if m.isLocked(name) {
+		out += styles.MutedStyle.Render(" 🔒")
+	}
+	return out
+}
+
+func installedVersion(d registry.Dependency) string {
+	if d.Version != "" {
+		return d.Version
+	}
+	return d.Constraint
+}
+
+// BrowseChanges returns what confirming changes in the project: packages to
+// install (new ones and version changes) and installed packages to remove.
+// Outside browse mode, the whole cart is installed.
+func (m PackagesModel) BrowseChanges() (install, remove []packages.Package) {
+	for _, p := range m.cart {
+		d, ok := m.installedDep(p.Name)
+		if !ok {
+			install = append(install, p)
+		} else if v := m.versionPicks[p.Name]; v != "" {
+			install = append(install, packages.Package{Name: p.Name, PinnedVersion: v, Dev: d.Dev})
+		}
+	}
+	for _, d := range m.installed {
+		if !m.isInCart(d.Name) {
+			remove = append(remove, packages.Package{Name: d.Name, Dev: d.Dev})
+		}
+	}
+	return install, remove
+}
+
+func (m PackagesModel) diffLines() []string {
+	install, remove := m.BrowseChanges()
+	var lines []string
+	for _, p := range remove {
+		lines = append(lines, styles.ErrorStyle.Render("- "+p.Name))
+	}
+	for _, p := range install {
+		if d, ok := m.installedDep(p.Name); ok {
+			lines = append(lines, styles.SubtitleStyle.Render("↑ "+p.Name+" "+installedVersion(d)+" → "+p.PinnedVersion))
+			continue
+		}
+		label := p.Name
+		if v := cmp.Or(p.PinnedVersion, p.LatestVersion); v != "" {
+			label += "@" + v
+		}
+		lines = append(lines, styles.SuccessStyle.Render("+ "+label))
+	}
+	return lines
+}
+
 func (m PackagesModel) confirmHint() string {
 	if m.confirmLabel == "" {
 		return "[↵] confirm"
@@ -322,7 +556,11 @@ func (m PackagesModel) getFilteredFrozen() []frozenViewEntry {
 }
 
 func (m PackagesModel) Init() tea.Cmd {
-	return tea.Batch(loadDefaultsCmd(m.framework.ID, m.isPhp), loadFavoritesCmd(m.framework.ID))
+	cmds := []tea.Cmd{loadDefaultsCmd(m.framework, m.isPhp), loadFavoritesCmd(m.framework.ID)}
+	if !m.noCompat && m.framework.EOLProduct != "" {
+		cmds = append(cmds, loadCoreVersionsCmd(m.framework))
+	}
+	return tea.Batch(cmds...)
 }
 
 // packageDescription returns the description to show in the detail panel,
@@ -374,6 +612,10 @@ func (m PackagesModel) isInCart(name string) bool {
 }
 
 func (m *PackagesModel) toggleCart(pkg packages.Package) {
+	if m.isLocked(pkg.Name) {
+		m.freezeStatus = "🔒 " + pkg.Name + " identifies the " + m.framework.Name + " project and cannot be removed"
+		return
+	}
 	for i, p := range m.cart {
 		if p.Name == pkg.Name {
 			m.cart = append(m.cart[:i], m.cart[i+1:]...)
@@ -531,10 +773,18 @@ func (m *PackagesModel) toggleFavorite(pkg packages.Package) tea.Cmd {
 
 func (m PackagesModel) Update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 	m, cmd := m.update(msg)
-	if starsCmd := m.requestFocusedStars(); starsCmd != nil {
-		return m, tea.Batch(cmd, starsCmd)
+	switch msg := msg.(type) {
+	case coreVersionsMsg:
+		m.coreVersions = msg.versions
+	case compatMsg:
+		if msg.err == nil {
+			if m.compat == nil {
+				m.compat = map[string]packages.Compat{}
+			}
+			m.compat[msg.name] = msg.compat
+		}
 	}
-	return m, cmd
+	return m, tea.Batch(cmd, m.requestFocusedStars(), m.requestCartCompat())
 }
 
 // focusedPackage returns the package shown in the detail panel.
@@ -577,6 +827,19 @@ func (m PackagesModel) update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 	case defaultsLoadedMsg:
 		m.loadingDefaults = false
 		m.defaults = msg.results
+		if m.installed != nil {
+			// NOTE: installed packages come first so they can be reviewed.
+			var defaults []packages.Package
+			for _, d := range m.installed {
+				defaults = append(defaults, packages.Package{Name: d.Name, Dev: d.Dev})
+			}
+			for _, p := range msg.results {
+				if _, ok := m.installedDep(p.Name); !ok {
+					defaults = append(defaults, p)
+				}
+			}
+			m.defaults = defaults
+		}
 		if m.initialPrompt {
 			m.results = m.defaults
 		}
@@ -648,6 +911,22 @@ func (m PackagesModel) update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 		}
 
 	case tea.KeyMsg:
+		if m.confirmDiff {
+			switch msg.String() {
+			case "left", "h":
+				m.confirmApply = false
+			case "right", "l":
+				m.confirmApply = true
+			case "tab":
+				m.confirmApply = !m.confirmApply
+			case "esc":
+				m.confirmDiff = false
+			case "enter":
+				m.confirmDiff = false
+				m.done = m.confirmApply
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "tab":
 			if m.inCartMode {
@@ -717,9 +996,30 @@ func (m PackagesModel) update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 					return m, unfreezeTuiCmd(pkg.Name, m.isPhp)
 				}
 				m.versionsFor = pkg.Name
+				m.pickingInstalled = false
 				m.freezeStatus = "Loading versions of " + pkg.Name + "..."
 				return m, loadVersionsCmd(pkg.Name, m.isPhp)
 			}
+
+		case "ctrl+u":
+			if m.installed == nil || m.selectVersion || m.inputNote || m.inFreezeView || m.inFavoritesMode {
+				break
+			}
+			pkg, ok := m.currentPackage()
+			if m.inCartMode && m.cartCursor < len(m.cart) {
+				pkg, ok = m.cart[m.cartCursor], true
+			}
+			if !ok {
+				break
+			}
+			if _, installed := m.installedDep(pkg.Name); !installed || !m.isInCart(pkg.Name) {
+				m.freezeStatus = "Only installed packages can change version"
+				break
+			}
+			m.versionsFor = pkg.Name
+			m.pickingInstalled = true
+			m.freezeStatus = "Loading versions of " + pkg.Name + "..."
+			return m, loadVersionsCmd(pkg.Name, m.isPhp)
 
 		case "esc":
 			if m.inputNote {
@@ -772,12 +1072,32 @@ func (m PackagesModel) update(msg tea.Msg) (PackagesModel, tea.Cmd) {
 				m.freezeStatus = "Freezing " + name + "..."
 				return m, freezeTuiCmd(name, ver, note, m.isPhp)
 			}
+			if m.selectVersion && m.pickingInstalled {
+				name, ver := m.freezeTargetName, m.versionList[m.versionCursor]
+				m.selectVersion = false
+				m.versionList = nil
+				m.freezeTargetName = ""
+				// NOTE: lockfiles and registries disagree on the "v" prefix.
+				if d, _ := m.installedDep(name); strings.TrimPrefix(ver, "v") == strings.TrimPrefix(d.Version, "v") {
+					delete(m.versionPicks, name)
+					m.freezeStatus = name + " stays at " + ver
+				} else {
+					m.versionPicks[name] = ver
+					m.freezeStatus = name + " → " + ver
+				}
+				break
+			}
 			if m.selectVersion {
 				if len(m.versionList) > 0 && m.versionCursor < len(m.versionList) {
 					m.selectVersion = false
 					m.inputNote = true
 					m.noteBuffer = ""
 				}
+				break
+			}
+			if m.installed != nil && len(m.diffLines()) > 0 {
+				m.confirmDiff = true
+				m.confirmApply = false
 				break
 			}
 			m.done = true
@@ -1029,8 +1349,23 @@ func (m PackagesModel) View() string {
 
 	sb.WriteString("\n")
 	sb.WriteString(styles.TitleStyle.Render("  Additional packages") + "\n")
-	sb.WriteString(styles.DimStyle.Render("  "+m.framework.Name+"  ·  "+truncatePath(m.targetDir)) + "\n")
+	sb.WriteString(styles.DimStyle.Render("  "+m.framework.Label()+"  ·  "+truncatePath(m.targetDir)) + "\n")
 	sb.WriteString("\n")
+
+	if m.confirmDiff {
+		sb.WriteString(styles.MutedStyle.Render("  Apply these changes to the project?") + "\n\n")
+		for _, line := range m.diffLines() {
+			sb.WriteString("    " + line + "\n")
+		}
+		sb.WriteString("\n")
+		cancel, apply := styles.SelectedStyle.Render("cancel"), styles.DimStyle.Render("apply")
+		if m.confirmApply {
+			cancel, apply = styles.DimStyle.Render("cancel"), styles.SelectedStyle.Render("apply")
+		}
+		sb.WriteString(styles.CursorStyle.Render("  ❯❯") + "  " + cancel + styles.DimStyle.Render("  ·  ") + apply + "\n\n")
+		sb.WriteString(styles.MutedStyle.Render("  [←→] choose   [↵] confirm   [esc] back") + "\n")
+		return sb.String()
+	}
 
 	listWidth, panelWidth := layoutWidths(m.width)
 
@@ -1093,6 +1428,9 @@ func (m PackagesModel) View() string {
 		if m.query != "" {
 			hints = "  [↑↓] navigate   [space] toggle   [ctrl+f] fav   [tab] focus cart   [ctrl+x] favs   [ctrl+b] frozen   [ctrl+g] freeze   [esc] clear   " + confirm + "   [ctrl+c] quit"
 		}
+	}
+	if m.installed != nil && !m.selectVersion && !m.inputNote && !m.inFreezeView && !m.inFavoritesMode {
+		hints = strings.Replace(hints, "   "+confirm, "   [ctrl+u] version   "+confirm, 1)
 	}
 	sb.WriteString(styles.MutedStyle.Render(hints) + "\n")
 
@@ -1310,11 +1648,11 @@ func (m PackagesModel) renderList(visible, listWidth int) string {
 			} else {
 				cur = styles.CursorStyle.Render(" ❯❯")
 			}
-			label := styles.SelectedStyle.Render(pkg.Name)
+			label := styles.SelectedStyle.Render(pkg.Name) + m.installedSuffix(pkg.Name)
 			line := fmt.Sprintf("%s %s %s%s%s", cur, checkbox, label, favIcon, frozenBadge)
 			sb.WriteString(lipgloss.NewStyle().Width(listWidth).Render(line) + "\n")
 		} else {
-			label := styles.DimStyle.Render(pkg.Name)
+			label := styles.DimStyle.Render(pkg.Name) + m.installedSuffix(pkg.Name)
 			line := fmt.Sprintf("    %s %s%s%s", checkbox, label, favIcon, frozenBadge)
 			sb.WriteString(lipgloss.NewStyle().Width(listWidth).Render(line) + "\n")
 		}
@@ -1416,9 +1754,9 @@ func (m PackagesModel) renderDetail(panelWidth int) string {
 				absIdx := windowStart + i
 				if m.inCartMode && absIdx == m.cartCursor {
 					cur := styles.CursorStyle.Render("❯")
-					fmt.Fprintf(&sb, "%s %s\n", cur, styles.SelectedStyle.Render("· "+p.Name))
+					fmt.Fprintf(&sb, "%s %s%s\n", cur, styles.SelectedStyle.Render("· "+p.Name), m.installedSuffix(p.Name)+m.compatMark(p.Name))
 				} else {
-					sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + "\n")
+					sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + m.installedSuffix(p.Name) + m.compatMark(p.Name) + "\n")
 				}
 			}
 			if windowEnd < total {
@@ -1449,6 +1787,9 @@ func (m PackagesModel) renderDetail(panelWidth int) string {
 		}
 		if isFrozen && fd.Note != "" {
 			sb.WriteString(styles.MutedStyle.Render("Note     ") + styles.DimStyle.Render(fd.Note) + "\n")
+		}
+		if w := m.compatWarning(pkg.Name); w != "" {
+			sb.WriteString(styles.SubtitleStyle.Render(w) + "\n")
 		}
 		if stars := m.stars[pkg.GithubRepo]; stars > 0 {
 			sb.WriteString(styles.MutedStyle.Render("Stars    ") + styles.SubtitleStyle.Render(formatNum(stars)) + "\n")
@@ -1495,9 +1836,9 @@ func (m PackagesModel) renderDetail(panelWidth int) string {
 			absIdx := windowStart + i
 			if m.inCartMode && absIdx == m.cartCursor {
 				cur := styles.CursorStyle.Render("❯")
-				fmt.Fprintf(&sb, "%s %s\n", cur, styles.SelectedStyle.Render("· "+p.Name))
+				fmt.Fprintf(&sb, "%s %s%s\n", cur, styles.SelectedStyle.Render("· "+p.Name), m.installedSuffix(p.Name)+m.compatMark(p.Name))
 			} else {
-				sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + "\n")
+				sb.WriteString(styles.SelectedStyle.Render("  · ") + styles.DimStyle.Render(p.Name) + m.installedSuffix(p.Name) + m.compatMark(p.Name) + "\n")
 			}
 		}
 		if windowEnd < total {
