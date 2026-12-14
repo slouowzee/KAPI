@@ -17,6 +17,7 @@ import (
 	"github.com/slouowzee/kapi/internal/gitlab"
 	"github.com/slouowzee/kapi/internal/packagemanager"
 	"github.com/slouowzee/kapi/internal/registry"
+	"github.com/slouowzee/kapi/internal/semver"
 )
 
 // Issue is a problem detected before scaffolding. Blocking issues would make
@@ -34,6 +35,11 @@ type preflightEnv struct {
 
 	gitlabToken  func() string
 	gitlabScopes func(ctx context.Context, token string) ([]string, error)
+
+	// runtime and localVersion check the PHP or Node version the framework
+	// needs; the check is skipped when either is nil.
+	runtime      func(ctx context.Context, fw registry.Framework, pm packagemanager.PM) (tool, constraint string, err error)
+	localVersion func(tool string) string
 }
 
 var defaultPreflightEnv = preflightEnv{
@@ -44,6 +50,9 @@ var defaultPreflightEnv = preflightEnv{
 
 	gitlabToken:  config.GitlabToken,
 	gitlabScopes: gitlab.FetchScopes,
+
+	runtime:      runtimeRequirement,
+	localVersion: localVersion,
 }
 
 func gitConfigValue(dir, key string) string {
@@ -79,6 +88,10 @@ func preflight(ctx context.Context, env preflightEnv, targetDir string, fw regis
 		if _, err := env.lookPath(tool); err != nil {
 			blocking("%s is not installed or not in PATH", tool)
 		}
+	}
+
+	if issue, ok := checkRuntime(ctx, env, fw, pm); ok {
+		issues = append(issues, issue)
 	}
 
 	if info, err := os.Stat(targetDir); err == nil {
@@ -130,6 +143,30 @@ func preflight(ctx context.Context, env preflightEnv, targetDir string, fw regis
 	return issues
 }
 
+// checkRuntime reports an installed PHP or Node too old (or too new) for the
+// framework. Lookup failures are silent: the check is a convenience, the
+// initializer reports the same problem anyway, only later.
+func checkRuntime(ctx context.Context, env preflightEnv, fw registry.Framework, pm packagemanager.PM) (Issue, bool) {
+	if env.runtime == nil || env.localVersion == nil {
+		return Issue{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, scopeCheckTimeout)
+	defer cancel()
+	tool, constraint, err := env.runtime(ctx, fw, pm)
+	if err != nil || tool == "" || constraint == "" {
+		return Issue{}, false
+	}
+	if _, err := env.lookPath(tool); err != nil {
+		return Issue{}, false // NOTE: already reported as not installed.
+	}
+	installed := env.localVersion(tool)
+	match, ok := semver.Satisfies(installed, constraint, tool == "php")
+	if !ok || match {
+		return Issue{}, false
+	}
+	return Issue{Blocking: true, Message: fmt.Sprintf("%s %s is installed, %s needs %s %s", tool, strings.TrimPrefix(installed, "v"), strings.TrimSpace(fw.Name+" "+fw.Version), tool, constraint)}, true
+}
+
 // InstallPreflight checks the tools needed to add packages to an existing
 // project.
 func InstallPreflight(fw registry.Framework, pm packagemanager.PM) []Issue {
@@ -178,7 +215,7 @@ func requiredTools(fw registry.Framework, gitCfg gitconfig.GitConfig, pm package
 		tools["php"] = struct{}{}
 		tools["composer"] = struct{}{}
 		switch fw.ID {
-		case "symfony":
+		case "symfony", "symfony-skeleton":
 			tools["symfony"] = struct{}{}
 		case "laravel-starter-kit":
 			tools["laravel"] = struct{}{}

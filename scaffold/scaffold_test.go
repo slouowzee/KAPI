@@ -817,21 +817,48 @@ func TestLineWriter(t *testing.T) {
 }
 
 func TestInstallPlan(t *testing.T) {
+	pint := []packages.Package{{Name: "laravel/pint"}}
 	tests := []struct {
-		name string
-		fw   registry.Framework
-		pm   packagemanager.PM
-		want string
+		name    string
+		fw      registry.Framework
+		pm      packagemanager.PM
+		install []packages.Package
+		remove  []packages.Package
+		want    []string
 	}{
-		{name: "composer project", fw: fw("vanilla-php"), pm: packagemanager.None, want: "composer require laravel/pint"},
-		{name: "js without pm uses npm", fw: jsfw("vanilla-vite"), pm: packagemanager.None, want: "npm install laravel/pint"},
-		{name: "js with detected pm", fw: jsfw("vanilla-vite"), pm: packagemanager.Bun, want: "bun add laravel/pint"},
+		{name: "composer project", fw: fw("vanilla-php"), install: pint, want: []string{"composer require laravel/pint"}},
+		{name: "js without pm uses npm", fw: jsfw("vanilla-vite"), install: pint, want: []string{"npm install laravel/pint"}},
+		{name: "js with detected pm", fw: jsfw("vanilla-vite"), pm: packagemanager.Bun, install: pint, want: []string{"bun add laravel/pint"}},
+		{name: "nothing to do", fw: jsfw("vanilla-vite"), pm: packagemanager.NPM, want: nil},
+		{
+			name: "js removals first then installs split by dev", fw: jsfw("vanilla-vite"), pm: packagemanager.PNPM,
+			install: []packages.Package{{Name: "zod"}, {Name: "vitest", PinnedVersion: "3.0.0", Dev: true}, {Name: "react", PinnedVersion: "19.0.0"}},
+			remove:  []packages.Package{{Name: "lodash"}, {Name: "eslint", Dev: true}},
+			want: []string{
+				"pnpm remove lodash eslint",
+				"pnpm add zod react@19.0.0",
+				"pnpm add -D vitest@3.0.0",
+				"  • react pinned to 19.0.0",
+				"  • vitest pinned to 3.0.0",
+			},
+		},
+		{
+			name: "composer removals and dev requires", fw: fw("laravel"),
+			install: []packages.Package{{Name: "pestphp/pest", PinnedVersion: "^3.0", Dev: true}},
+			remove:  []packages.Package{{Name: "laravel/sanctum"}, {Name: "phpunit/phpunit", Dev: true}},
+			want: []string{
+				"composer remove laravel/sanctum",
+				"composer remove --dev phpunit/phpunit",
+				"composer require --dev pestphp/pest:^3.0",
+				"  • pestphp/pest pinned to ^3.0",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			steps := InstallPlan("/tmp/app", tt.fw, []packages.Package{{Name: "laravel/pint"}}, tt.pm)
-			if len(steps) != 1 || steps[0].Label != tt.want {
-				t.Errorf("steps = %v, want [%q]", stepLabels(steps), tt.want)
+			steps := InstallPlan("/tmp/app", tt.fw, tt.install, tt.remove, tt.pm)
+			if got := stepLabels(steps); !slices.Equal(got, tt.want) {
+				t.Errorf("steps = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -1054,6 +1081,68 @@ func TestFrameworkSteps_ViteLanguage(t *testing.T) {
 		steps := frameworkSteps("/tmp/x/app", jsfw(id), packagemanager.PNPM)
 		if len(steps) != 1 || !strings.Contains(steps[0].Label+" ", want) {
 			t.Errorf("%s: steps = %v, want %q", id, stepLabels(steps), want)
+		}
+	}
+}
+
+func TestFrameworkSteps_PassChosenOptions(t *testing.T) {
+	frameworks, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range frameworks {
+		if len(f.Options) == 0 {
+			continue
+		}
+		for _, pm := range []packagemanager.PM{packagemanager.NPM, packagemanager.PNPM} {
+			var ids []string
+			for _, o := range f.Options {
+				ids = append(ids, o.ID)
+			}
+			if err := f.Choose(ids); err != nil {
+				t.Fatal(err)
+			}
+			steps := frameworkSteps("/tmp/x/app", f, pm)
+			label := stepLabels(steps)[0]
+			if !strings.Contains(label, strings.Join(f.OptionArgs(), " ")) {
+				t.Errorf("%s with %s: %q does not pass %v", f.ID, pm, label, f.OptionArgs())
+			}
+			if f.ID == "astro" && (pm == packagemanager.NPM) != strings.Contains(label, " -- ") {
+				t.Errorf("astro with %s: %q, only npm forwards flags after --", pm, label)
+			}
+		}
+	}
+}
+
+func TestFrameworkSteps_PinTheReleaseCycle(t *testing.T) {
+	tests := map[string]struct{ cycle, want string }{
+		"laravel":          {"12", "composer create-project laravel/laravel:^12.0 app"},
+		"symfony":          {"7.4", "symfony new app --webapp --version=7.4.*"},
+		"symfony-skeleton": {"7.4", "symfony new app --version=7.4.*"},
+		"api-platform":     {"7.4", "composer create-project symfony/skeleton:7.4.* app"},
+		"drupal":           {"11.4", "composer create-project drupal/recommended-project:~11.4.0 app"},
+		"nextjs":           {"15", "npx create-next-app@15 app --use-npm"},
+	}
+	frameworks, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range frameworks {
+		tt, ok := tests[f.ID]
+		if f.EOLProduct == "" {
+			continue
+		}
+		if !ok {
+			t.Errorf("%s has releases but no test: check its create command takes the version", f.ID)
+			continue
+		}
+		latest := stepLabels(frameworkSteps("/tmp/x/app", f, packagemanager.NPM))[0]
+		f.Version = tt.cycle
+		if got := stepLabels(frameworkSteps("/tmp/x/app", f, packagemanager.NPM))[0]; got != tt.want {
+			t.Errorf("%s at %s: %q, want %q", f.ID, tt.cycle, got, tt.want)
+		}
+		if strings.Contains(latest, tt.cycle) {
+			t.Errorf("%s without a version should create the latest: %q", f.ID, latest)
 		}
 	}
 }

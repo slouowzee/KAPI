@@ -65,7 +65,11 @@ func ValidName(name string) bool { return nameRe.MatchString(name) }
 func From(s Selection) config.Preset {
 	p := config.Preset{
 		Framework: s.Framework.ID,
-		Extras:    s.Extras,
+		Options:   s.Framework.Chosen,
+		// NOTE: a pinned cycle is replayed as is, even once it is no longer
+		// maintained: the preset reproduces the project it was made from.
+		FrameworkVersion: s.Framework.Version,
+		Extras:           s.Extras,
 		Git: config.PresetGit{
 			Init:          s.Git.InitLocal,
 			Gitignore:     s.Git.UniversalGitignore,
@@ -102,6 +106,13 @@ func Resolve(p config.Preset, dir string) (Selection, error) {
 	if err != nil {
 		return Selection{}, err
 	}
+	if err := fw.Choose(p.Options); err != nil {
+		return Selection{}, err
+	}
+	if p.FrameworkVersion != "" && fw.EOLProduct == "" {
+		return Selection{}, fmt.Errorf("%s is only created at its latest version", fw.ID)
+	}
+	fw.Version = p.FrameworkVersion
 	s := Selection{Framework: fw, Extras: p.Extras}
 	if fw.Ecosystem == "js" {
 		s.PM = packagemanager.Parse(p.PackageManager)
@@ -180,7 +191,8 @@ func Summary(p config.Preset) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parts := []string{fw.Name, fmt.Sprintf("%d packages", len(p.Packages))}
+	fw.Version, fw.Chosen = p.FrameworkVersion, p.Options
+	parts := []string{fw.Label(), fmt.Sprintf("%d packages", len(p.Packages))}
 	if p.PackageManager != "" {
 		parts = append(parts, p.PackageManager)
 	}
