@@ -714,7 +714,8 @@ func (a App) startBrowse(eco ecosystem.Ecosystem) (App, tea.Cmd) {
 	a.screen = ScreenPackages
 	a.packages = screens.NewPackages(a.width, a.height, fw, a.selectedDir).
 		WithConfirmLabel("apply").
-		WithInstalled(registry.ProjectDependencies(a.selectedDir, fw.Ecosystem))
+		WithInstalled(registry.ProjectDependencies(a.selectedDir, fw.Ecosystem)).
+		WithoutCompatCheck()
 	return a, a.packages.Init()
 }
 

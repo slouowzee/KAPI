@@ -107,6 +107,9 @@ func TestNav_EditFramework(t *testing.T) {
 			}
 			a, _ = send(t, a, a.framework.Init()())
 			a, _ = send(t, a, key("enter"))
+			if a.screen == ScreenFramework {
+				a, _ = send(t, a, key("enter")) // NOTE: confirms the framework's options step.
+			}
 
 			if a.screen != tt.wantScreen {
 				t.Errorf("screen = %v, want %v", a.screen, tt.wantScreen)

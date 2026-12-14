@@ -101,6 +101,32 @@ func TestParseNew(t *testing.T) {
 		}
 	})
 
+	t.Run("framework options", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "nextjs", "--options", "src-dir, empty"}, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(req.sel.Framework.OptionArgs(), " "); got != "--src-dir --empty" {
+			t.Errorf("option args = %q", got)
+		}
+		if _, err := parseNew([]string{dir, "--framework", "nextjs", "--options", "nope"}, cfg); err == nil || !strings.Contains(err.Error(), "src-dir") {
+			t.Errorf("an unknown option must fail and list the known ones, got %v", err)
+		}
+		if _, err := parseNew([]string{dir, "--framework", "laravel", "--options", "pest"}, cfg); err == nil {
+			t.Error("a framework without options must reject them")
+		}
+	})
+
+	t.Run("framework version", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "symfony", "--framework-version", "7.4"}, cfg)
+		if err != nil || req.sel.Framework.Version != "7.4" {
+			t.Errorf("version = %q (err %v), want 7.4", req.sel.Framework.Version, err)
+		}
+		if _, err := parseNew([]string{dir, "--framework", "slim", "--framework-version", "4"}, cfg); err == nil {
+			t.Error("a framework without releases must reject a version")
+		}
+	})
+
 	t.Run("dry run", func(t *testing.T) {
 		req, err := parseNew([]string{dir, "--framework", "laravel", "--dry-run"}, cfg)
 		if err != nil || !req.dryRun {

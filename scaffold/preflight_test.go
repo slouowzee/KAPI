@@ -347,3 +347,42 @@ func TestPreflight_StagingFolderTaken(t *testing.T) {
 		t.Errorf("issues = %+v, want one blocking staging conflict", issues)
 	}
 }
+
+func TestPreflight_Runtime(t *testing.T) {
+	laravel := registry.Framework{ID: "laravel", Name: "Laravel", Ecosystem: "php", Version: "12"}
+	tests := []struct {
+		name       string
+		installed  string
+		constraint string
+		lookupErr  error
+		want       string
+	}{
+		{name: "too old blocks", installed: "8.1.29", constraint: "^8.2", want: "php 8.1.29 is installed, Laravel 12 needs php ^8.2"},
+		{name: "supported passes", installed: "8.3.12", constraint: "^8.2"},
+		{name: "unknown constraint syntax is skipped", installed: "8.1.0", constraint: "dev-main"},
+		{name: "no requirement passes", installed: "8.1.0"},
+		{name: "lookup failure is silent", installed: "8.1.0", constraint: "^8.2", lookupErr: errors.New("offline")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := fakePreflightEnv([]string{"php", "composer"}, nil, "", config.TokenScopes{}, nil)
+			env.runtime = func(context.Context, registry.Framework, packagemanager.PM) (string, string, error) {
+				return "php", tt.constraint, tt.lookupErr
+			}
+			env.localVersion = func(string) string { return tt.installed }
+			issues := preflight(context.Background(), env, t.TempDir()+"/app", laravel, gitconfig.GitConfig{}, packagemanager.None, false)
+			var got string
+			for _, is := range issues {
+				if strings.Contains(is.Message, "is installed") {
+					if !is.Blocking {
+						t.Error("a runtime mismatch must block")
+					}
+					got = is.Message
+				}
+			}
+			if got != tt.want {
+				t.Errorf("issue = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
