@@ -62,7 +62,7 @@ type RecapModel struct {
 	presetErr    bool
 
 	// steps lists the planned steps while the preview is shown, nil otherwise.
-	steps []string
+	steps []scaffold.Step
 }
 
 type RecapSummary struct {
@@ -228,10 +228,7 @@ func (m *RecapModel) togglePreview() {
 		m.steps = nil
 		return
 	}
-	m.steps = []string{}
-	for _, step := range scaffold.Plan(m.dir, m.framework, m.pkgs, m.gitCfg, m.pm, m.extras) {
-		m.steps = append(m.steps, step.Label)
-	}
+	m.steps = append([]scaffold.Step{}, scaffold.Plan(m.dir, m.framework, m.pkgs, m.gitCfg, m.pm, m.extras)...)
 }
 
 func (m RecapModel) updateNaming(msg tea.KeyMsg) (RecapModel, tea.Cmd) {
@@ -359,9 +356,23 @@ func (m RecapModel) View() string {
 	}
 
 	if m.steps != nil {
+		// NOTE: the list is cut to the lines left above the hints (blank +
+		// title, blank + hints) so the summary never scrolls off screen.
+		shown := len(m.steps)
+		if left := m.height - strings.Count(sb.String(), "\n") - 4; m.height > 0 && shown > left {
+			shown = max(left-1, 0)
+		}
 		sb.WriteString("\n" + styles.SubtitleStyle.Render("  Steps that will run") + "\n")
-		for i, label := range m.steps {
-			fmt.Fprintf(&sb, "  %s %s\n", styles.MutedStyle.Render(fmt.Sprintf("%2d.", i+1)), styles.DimStyle.Render(label))
+		for i, step := range m.steps[:shown] {
+			line := styles.DimStyle.Render(step.Label)
+			if step.Cmd != nil {
+				// Cmd steps hand the terminal over to the initializer.
+				line += styles.DimStyle.Render(" (interactive)")
+			}
+			fmt.Fprintf(&sb, "  %s %s\n", styles.MutedStyle.Render(fmt.Sprintf("%2d.", i+1)), line)
+		}
+		if shown < len(m.steps) {
+			sb.WriteString(styles.DimStyle.Render(fmt.Sprintf("      … %d more", len(m.steps)-shown)) + "\n")
 		}
 	}
 
