@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -175,4 +176,51 @@ func TestFramework_Options(t *testing.T) {
 	if !strings.Contains(got.Label(), "(src/)") {
 		t.Errorf("Label() = %q should list the chosen options", got.Label())
 	}
+}
+
+func TestFramework_Version(t *testing.T) {
+	sf := registry.Framework{ID: "symfony", Name: "Symfony", Ecosystem: "js", EOLProduct: "symfony"}
+	releases := []trends.Release{{Cycle: "8.2"}, {Cycle: "8.1"}, {Cycle: "7.4", LTS: true, EOL: "2029-11-30"}}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	tests := []struct {
+		name string
+		keys []tea.KeyType
+		want string
+	}{
+		{name: "latest leaves the version empty", want: ""},
+		{name: "right picks the next cycle", keys: []tea.KeyType{tea.KeyRight}, want: "8.1"},
+		{name: "left wraps to the oldest", keys: []tea.KeyType{tea.KeyLeft}, want: "7.4"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLoadedFrameworkModel(sf)
+			m, cmd := m.Update(enter)
+			if !m.configuring || cmd == nil {
+				t.Fatal("a framework with releases opens the configure step and loads them")
+			}
+			m, _ = m.Update(releasesLoadedMsg{product: "symfony", releases: releases})
+			if !strings.Contains(m.View(), "latest (8.2)") {
+				t.Errorf("view should show the latest cycle:\n%s", m.View())
+			}
+			for _, k := range tt.keys {
+				m, _ = m.Update(tea.KeyMsg{Type: k})
+			}
+			m, _ = m.Update(enter)
+			if got := m.SelectedFramework().Version; !m.Done() || got != tt.want {
+				t.Errorf("version = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("unavailable releases still continue with the latest", func(t *testing.T) {
+		m := newLoadedFrameworkModel(sf)
+		m, _ = m.Update(enter)
+		m, _ = m.Update(releasesLoadedMsg{product: "symfony", err: errors.New("offline")})
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+		m, _ = m.Update(enter)
+		if !m.Done() || m.SelectedFramework().Version != "" {
+			t.Errorf("version = %q, want latest", m.SelectedFramework().Version)
+		}
+	})
 }

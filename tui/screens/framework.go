@@ -19,6 +19,19 @@ type frameworksLoadedMsg struct {
 	err        error
 }
 
+type releasesLoadedMsg struct {
+	product  string
+	releases []trends.Release
+	err      error
+}
+
+func loadReleasesCmd(product string) tea.Cmd {
+	return func() tea.Msg {
+		rs, err := trends.Releases(context.Background(), product)
+		return releasesLoadedMsg{product: product, releases: rs, err: err}
+	}
+}
+
 type trendsLoadedMsg struct {
 	frameworkID string
 	stats       trends.Stats
@@ -67,12 +80,16 @@ type FrameworkModel struct {
 	selected registry.Framework
 	done     bool
 
-	// configuring is the options step of the picked framework (pending);
-	// picked marks the options toggled on.
+	// configuring is the version and options step of the picked framework
+	// (pending); picked marks the options toggled on. releases are the
+	// maintained cycles, releaseIdx the picked one (0, the latest).
 	configuring bool
 	pending     registry.Framework
 	optCursor   int
 	picked      map[string]bool
+	releases    []trends.Release
+	releaseIdx  int
+	releasesErr error
 
 	backPressed bool
 }
@@ -221,6 +238,11 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 		m.visible = m.all
 		m.cursor = 0
 
+	case releasesLoadedMsg:
+		if m.configuring && msg.product == m.pending.EOLProduct {
+			m.releases, m.releasesErr = msg.releases, msg.err
+		}
+
 	case trendsLoadedMsg:
 		if m.statsCache == nil {
 			m.statsCache = make(map[string]trends.Stats)
@@ -248,8 +270,12 @@ func (m FrameworkModel) update(msg tea.Msg) (FrameworkModel, tea.Cmd) {
 			}
 		case "enter":
 			if fw, ok := m.currentFramework(); ok {
-				if len(fw.Options) > 0 {
+				if len(fw.Options) > 0 || fw.EOLProduct != "" {
 					m.configuring, m.pending, m.optCursor, m.picked = true, fw, 0, map[string]bool{}
+					m.releases, m.releaseIdx, m.releasesErr = nil, 0, nil
+					if fw.EOLProduct != "" {
+						return m, loadReleasesCmd(fw.EOLProduct)
+					}
 					break
 				}
 				m.selected = fw
@@ -297,11 +323,27 @@ func (m *FrameworkModel) updateOptions(msg tea.KeyMsg) {
 		if m.optCursor < len(opts)-1 {
 			m.optCursor++
 		}
+	case "left", "right":
+		if n := len(m.releases); n > 0 {
+			delta := 1
+			if msg.String() == "left" {
+				delta = -1
+			}
+			m.releaseIdx = (m.releaseIdx + delta + n) % n
+		}
 	case " ":
-		id := opts[m.optCursor].ID
-		m.picked[id] = !m.picked[id]
+		if len(opts) > 0 {
+			id := opts[m.optCursor].ID
+			m.picked[id] = !m.picked[id]
+		}
 	case "enter":
 		fw := m.pending
+		fw.Version = ""
+		// NOTE: the first cycle is the latest one: leaving the version empty
+		// keeps the initializer's own latest instead of pinning it.
+		if m.releaseIdx > 0 && m.releaseIdx < len(m.releases) {
+			fw.Version = m.releases[m.releaseIdx].Cycle
+		}
 		fw.Chosen = nil
 		for _, o := range opts {
 			if m.picked[o.ID] {
@@ -314,6 +356,12 @@ func (m *FrameworkModel) updateOptions(msg tea.KeyMsg) {
 
 func (m FrameworkModel) renderOptions() string {
 	var sb strings.Builder
+	if m.pending.EOLProduct != "" {
+		sb.WriteString(styles.MutedStyle.Render(" Version  ") + m.releaseLabel() + "\n\n")
+	}
+	if len(m.pending.Options) == 0 {
+		return sb.String()
+	}
 	sb.WriteString(styles.MutedStyle.Render(" Options passed to the initializer") + "\n\n")
 	for i, o := range m.pending.Options {
 		box := "[ ]"
@@ -330,6 +378,31 @@ func (m FrameworkModel) renderOptions() string {
 	}
 	sb.WriteString("\n" + styles.DimStyle.Render(" Unchecked options are left to the initializer's own questions.") + "\n")
 	return sb.String()
+}
+
+func (m FrameworkModel) releaseLabel() string {
+	switch {
+	case m.releasesErr != nil:
+		return styles.DimStyle.Render("latest (release list unavailable)")
+	case m.releases == nil:
+		return styles.DimStyle.Render("loading…")
+	case len(m.releases) == 0:
+		return styles.DimStyle.Render("latest")
+	}
+	r := m.releases[m.releaseIdx]
+	name := r.Cycle
+	if m.releaseIdx == 0 {
+		name = "latest (" + r.Cycle + ")"
+	}
+	details := []string{}
+	if r.LTS {
+		details = append(details, "LTS")
+	}
+	if r.EOL != "" {
+		details = append(details, "supported until "+r.EOL)
+	}
+	return styles.SelectedStyle.Render("‹ "+name+" ›") +
+		styles.DimStyle.Render("  "+strings.Join(details, " · "))
 }
 
 func layoutWidths(totalWidth int) (listWidth, panelWidth int) {
@@ -404,7 +477,14 @@ func (m FrameworkModel) View() string {
 	sb.WriteString(box + "\n\n")
 
 	if m.configuring {
-		sb.WriteString(styles.MutedStyle.Render("  [↑↓] navigate   [space] toggle   [↵] continue   [esc] back   [ctrl+c] quit") + "\n")
+		hints := "  "
+		if len(m.pending.Options) > 0 {
+			hints += "[↑↓] navigate   [space] toggle   "
+		}
+		if len(m.releases) > 1 {
+			hints += "[←→] version   "
+		}
+		sb.WriteString(styles.MutedStyle.Render(hints+"[↵] continue   [esc] back   [ctrl+c] quit") + "\n")
 		return sb.String()
 	}
 	hints := "  [↑↓] navigate   "

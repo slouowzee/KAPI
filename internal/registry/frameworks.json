@@ -9,7 +9,8 @@
       "description": "The PHP framework for web artisans",
       "tags": ["full-stack", "mvc", "orm", "queue", "artisan"],
       "packagist_package": "laravel/laravel",
-      "github_repo": "laravel/laravel"
+      "github_repo": "laravel/laravel",
+      "eol_product": "laravel"
     },
     {
       "id": "laravel-starter-kit",
@@ -34,13 +35,15 @@
       "description": "High performance PHP framework for web applications",
       "tags": ["full-stack", "mvc", "components", "enterprise"],
       "packagist_package": "symfony/symfony",
-      "github_repo": "symfony/symfony"
+      "github_repo": "symfony/symfony",
+      "eol_product": "symfony"
     },
     {
       "id": "symfony-skeleton",
       "variant_of": "symfony",
       "variant": "Minimal skeleton",
-      "description": "Bare Symfony skeleton for microservices, console apps and APIs: add only the bundles you need"
+      "description": "Bare Symfony skeleton for microservices, console apps and APIs: add only the bundles you need",
+      "eol_product": "symfony"
     },
     {
       "id": "slim",
@@ -90,7 +93,8 @@
       "description": "Open source CMS for ambitious digital experiences",
       "tags": ["cms", "enterprise", "modules"],
       "packagist_package": "drupal/core",
-      "github_repo": "drupal/drupal"
+      "github_repo": "drupal/drupal",
+      "eol_product": "drupal"
     },
     {
       "id": "cakephp",
@@ -150,7 +154,8 @@
       "description": "REST and GraphQL framework to build API-first projects, built on Symfony",
       "tags": ["api", "rest", "graphql", "symfony", "json-ld"],
       "packagist_package": "api-platform/core",
-      "github_repo": "api-platform/api-platform"
+      "github_repo": "api-platform/api-platform",
+      "eol_product": "symfony"
     },
     {
       "id": "vanilla-php",
@@ -175,7 +180,8 @@
         { "id": "defaults", "label": "Recommended defaults, no questions", "args": ["--yes"] },
         { "id": "src-dir", "label": "Code in src/", "args": ["--src-dir"] },
         { "id": "empty", "label": "Empty project", "args": ["--empty"] }
-      ]
+      ],
+      "eol_product": "nextjs"
     },
     {
       "id": "nuxt",

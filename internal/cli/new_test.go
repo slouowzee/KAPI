@@ -117,6 +117,16 @@ func TestParseNew(t *testing.T) {
 		}
 	})
 
+	t.Run("framework version", func(t *testing.T) {
+		req, err := parseNew([]string{dir, "--framework", "symfony", "--framework-version", "7.4"}, cfg)
+		if err != nil || req.sel.Framework.Version != "7.4" {
+			t.Errorf("version = %q (err %v), want 7.4", req.sel.Framework.Version, err)
+		}
+		if _, err := parseNew([]string{dir, "--framework", "slim", "--framework-version", "4"}, cfg); err == nil {
+			t.Error("a framework without releases must reject a version")
+		}
+	})
+
 	t.Run("dry run", func(t *testing.T) {
 		req, err := parseNew([]string{dir, "--framework", "laravel", "--dry-run"}, cfg)
 		if err != nil || !req.dryRun {
