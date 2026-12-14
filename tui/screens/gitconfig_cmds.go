@@ -437,8 +437,6 @@ func execGitSigningCmd(dir, format, scope, key string) tea.Cmd {
 			scopes = []string{"--local"}
 		case "global":
 			scopes = []string{"--global"}
-		case "both":
-			scopes = []string{"--local", "--global"}
 		}
 
 		for _, s := range scopes {
@@ -463,5 +461,18 @@ func execGitSigningCmd(dir, format, scope, key string) tea.Cmd {
 
 		scopeLabel := scope
 		return gitcfgSigningDoneMsg{successMsg: fmt.Sprintf("Commit signing enabled (%s, %s).", strings.ToUpper(format), scopeLabel)}
+	}
+}
+
+// execGitSigningDisableCmd turns commit signing off in scope ("local" or
+// "global") and keeps the key, so turning it back on is one switch.
+func execGitSigningDisableCmd(dir, scope string) tea.Cmd {
+	return func() tea.Msg {
+		cmd := exec.Command("git", "config", "--"+scope, "commit.gpgsign", "false")
+		cmd.Dir = dir
+		if err := cmd.Run(); err != nil {
+			return gitcfgSigningDoneMsg{err: fmt.Errorf("could not disable commit.gpgsign (--%s): %w", scope, err)}
+		}
+		return gitcfgSigningDoneMsg{successMsg: "Commit signing disabled (" + scope + ")."}
 	}
 }

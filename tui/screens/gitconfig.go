@@ -3,6 +3,8 @@ package screens
 import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/slouowzee/kapi/internal/config"
+	"github.com/slouowzee/kapi/internal/extras"
+	"github.com/slouowzee/kapi/internal/registry"
 )
 
 type GitConfigModel struct {
@@ -38,27 +40,14 @@ type GitConfigModel struct {
 	ciCursor int
 	ciChoice string
 
-	signingDetecting      bool
-	signingLocalActive    bool
-	signingGlobalActive   bool
-	signingGPGKeys        []string
-	signingSSHKeys        []string
-	signingGPGAvailable   bool
-	signingSSHKeygenAvail bool
-	signingFormat         string
-	signingScope          string
-	signingKey            string
-	signingFormatCursor   int
-	signingScopeCursor    int
-	signingKeyCursor      int
-	signingReturnToKey    bool
+	signing signingFlow
 
-	manageFormat       string
-	manageFormatCursor int
-	manageListCursor   int
-	manageKeyToDelete  string
-	manageDeleteCursor int
-	manageIsActiveFlow bool
+	files          ExtrasModel
+	filesFW        registry.Framework
+	filesExisting  map[string][]string
+	filesSelected  extras.Extras
+	filesConflicts []string
+	filesCursor    int
 
 	lastMsg string
 	lastErr error
@@ -118,38 +107,8 @@ func (m GitConfigModel) Update(msg tea.Msg) (GitConfigModel, tea.Cmd) {
 		}
 		m.step = GITCFG_STEP_MENU
 
-	case gitcfgSigningDoneMsg:
-		if msg.err != nil {
-			m.lastErr = msg.err
-			m.lastMsg = msg.err.Error()
-			m.step = GITCFG_STEP_MENU
-		} else {
-			m.lastErr = nil
-			m.lastMsg = msg.successMsg
-			if m.step == GITCFG_STEP_SIGNING_PUSH_GITHUB {
-				m.execMsg = "Pushing key to GitHub..."
-				return m, execGithubPushKeyCmd(m.signingFormat, m.signingKey, "KAPI Signing Key")
-			}
-			m.step = GITCFG_STEP_MENU
-		}
-
-	case gitcfgGithubPushDoneMsg:
-		if msg.err != nil {
-			m.lastErr = msg.err
-			m.lastMsg = msg.err.Error()
-		} else {
-			m.lastErr = nil
-			if m.lastMsg != "" {
-				m.lastMsg = m.lastMsg + " " + msg.successMsg
-			} else {
-				m.lastMsg = msg.successMsg
-			}
-		}
-		if m.manageIsActiveFlow {
-			m.step = GITCFG_STEP_MANAGE_LIST
-		} else {
-			m.step = GITCFG_STEP_MENU
-		}
+	case gitcfgSigningDetectionMsg, gitcfgKeyGenMsg, gitcfgKeyDeleteMsg, gitcfgSigningDoneMsg, gitcfgGithubPushDoneMsg:
+		return m.updateSigning(msg)
 
 	case gitcfgDetectionMsg:
 		m.detecting = false
@@ -176,71 +135,17 @@ func (m GitConfigModel) Update(msg tea.Msg) (GitConfigModel, tea.Cmd) {
 		m.collabQuestions = buildCollabQuestions(msg.state)
 		m.step = GITCFG_STEP_COLLAB_CHECKLIST
 
-	case gitcfgSigningDetectionMsg:
-		m.signingDetecting = false
-		m.signingLocalActive = msg.localActive
-		m.signingGlobalActive = msg.globalActive
-		m.signingGPGKeys = msg.gpgKeys
-		m.signingSSHKeys = msg.sshKeys
-		m.signingGPGAvailable = msg.gpgAvailable
-		m.signingSSHKeygenAvail = msg.sshKeygenAvailable
-		if m.manageIsActiveFlow {
-			if m.signingReturnToKey {
-				m.signingReturnToKey = false
-				m.manageListCursor = len(m.signingKeys()) - 1
-				m.step = GITCFG_STEP_MANAGE_LIST
-			} else {
-				m.step = GITCFG_STEP_MANAGE_FORMAT
-			}
-		} else {
-			if m.signingReturnToKey {
-				m.signingReturnToKey = false
-				m.signingKeyCursor = 0
-				m.step = GITCFG_STEP_SIGNING_KEY
-			} else {
-				m.step = GITCFG_STEP_SIGNING_STATUS
-			}
-		}
-
-	case gitcfgKeyGenMsg:
-		if msg.err != nil {
-			m.lastErr = msg.err
-			m.lastMsg = msg.err.Error()
-			if m.manageIsActiveFlow {
-				m.step = GITCFG_STEP_MANAGE_LIST
-			} else {
-				m.step = GITCFG_STEP_SIGNING_KEY
-			}
-			return m, nil
-		}
-		m.signingDetecting = true
-		m.signingReturnToKey = true
-		if m.manageIsActiveFlow {
-			m.step = GITCFG_STEP_MANAGE_DETECTING
-		} else {
-			m.step = GITCFG_STEP_SIGNING_DETECTING
-		}
-		return m, detectGitSigningCmd(m.dir)
-
-	case gitcfgKeyDeleteMsg:
-		if msg.err != nil {
-			m.lastErr = msg.err
-			m.lastMsg = msg.err.Error()
-			m.step = GITCFG_STEP_MANAGE_LIST
-			return m, nil
-		}
-		m.lastMsg = "Key deleted successfully."
-		m.lastErr = nil
-		m.signingDetecting = true
-		m.signingReturnToKey = true
-		m.step = GITCFG_STEP_MANAGE_DETECTING
-		return m, detectGitSigningCmd(m.dir)
-
 	case tea.KeyMsg:
-		if m.detecting || m.collabDetecting || m.signingDetecting {
+		if m.detecting || m.collabDetecting {
 			break
 		}
 		switch m.step {
+		case GITCFG_STEP_SIGNING_FLOW:
+			return m.updateSigning(msg)
+		case GITCFG_STEP_FILES:
+			return m.handleFiles(msg)
+		case GITCFG_STEP_FILES_CONFIRM:
+			return m.handleFilesConfirm(msg)
 		case GITCFG_STEP_REMOTE_MENU:
 			return m.handleRemoteMenu(msg)
 		case GITCFG_STEP_REMOTE_NAME_INPUT:
@@ -255,20 +160,6 @@ func (m GitConfigModel) Update(msg tea.Msg) (GitConfigModel, tea.Cmd) {
 			return m.handleCollabChecklist(msg)
 		case GITCFG_STEP_COLLAB_QUESTIONS:
 			return m.handleCollabQuestion(msg)
-		case GITCFG_STEP_SIGNING_STATUS:
-			return m.handleSigningStatus(msg)
-		case GITCFG_STEP_SIGNING_FORMAT:
-			return m.handleSigningFormat(msg)
-		case GITCFG_STEP_SIGNING_SCOPE:
-			return m.handleSigningScope(msg)
-		case GITCFG_STEP_SIGNING_KEY:
-			return m.handleSigningKey(msg)
-		case GITCFG_STEP_MANAGE_FORMAT:
-			return m.handleManageFormat(msg)
-		case GITCFG_STEP_MANAGE_LIST:
-			return m.handleManageList(msg)
-		case GITCFG_STEP_MANAGE_CONFIRM_DELETE:
-			return m.handleManageConfirmDelete(msg)
 		default:
 			switch msg.String() {
 			case "esc":
@@ -305,8 +196,8 @@ func buildGitCfgMenu(remoteURL string) []string {
 		remoteLabel,
 		"Prepare collaborative setup",
 		"Generate CI/CD workflows",
-		"Commit signing",
-		"Manage signing keys",
+		"Commit signing (this repository)",
+		"Project files",
 		"Back",
 	}
 }
@@ -348,19 +239,14 @@ func (m GitConfigModel) handleEnter() (GitConfigModel, tea.Cmd) {
 			m.step = GITCFG_STEP_CONFIRM_CI
 			m.ciCursor = 0
 		case GITCFG_ACTION_SIGNING:
-			m.lastMsg = ""
-			m.lastErr = nil
-			m.signingDetecting = true
-			m.manageIsActiveFlow = false
-			m.step = GITCFG_STEP_SIGNING_DETECTING
-			return m, detectGitSigningCmd(m.dir)
-		case GITCFG_ACTION_MANAGE_KEYS:
-			m.lastMsg = ""
-			m.lastErr = nil
-			m.signingDetecting = true
-			m.manageIsActiveFlow = true
-			m.step = GITCFG_STEP_MANAGE_DETECTING
-			return m, detectGitSigningCmd(m.dir)
+			m.clearMsg()
+			var cmd tea.Cmd
+			m.signing, cmd = newSigningFlow(m.dir, "local", m.scopes, false)
+			m.step = GITCFG_STEP_SIGNING_FLOW
+			return m, cmd
+		case GITCFG_ACTION_FILES:
+			m.clearMsg()
+			return m.startProjectFiles(), nil
 		case GITCFG_ACTION_BACK:
 			m.backPressed = true
 		}
@@ -373,13 +259,14 @@ func (m *GitConfigModel) clearMsg() {
 	m.lastErr = nil
 }
 
-func (m GitConfigModel) signingKeys() []string {
-	var keys []string
-	if m.signingFormat == "ssh" {
-		keys = append(keys, m.signingSSHKeys...)
-	} else {
-		keys = append(keys, m.signingGPGKeys...)
+// updateSigning runs the signing flow and returns to the menu once it is over.
+func (m GitConfigModel) updateSigning(msg tea.Msg) (GitConfigModel, tea.Cmd) {
+	var cmd tea.Cmd
+	m.signing, cmd = m.signing.Update(msg)
+	if m.step == GITCFG_STEP_SIGNING_FLOW && m.signing.done() {
+		m.step = GITCFG_STEP_MENU
+		m.menuCursor = GITCFG_ACTION_SIGNING
+		m.lastMsg, m.lastErr = m.signing.lastMsg, m.signing.lastErr
 	}
-	keys = append(keys, signingGenSentinel)
-	return keys
+	return m, cmd
 }

@@ -79,7 +79,7 @@ func buildMenuItems(eco ecosystem.Ecosystem, hasGit bool, updateAvailable bool, 
 		items = append(items, menuItem{label: "Start from a preset", action: MENU_PRESET})
 	}
 	if hasGit {
-		items = append(items, menuItem{label: "Git configuration", action: MENU_GIT_CONFIG})
+		items = append(items, menuItem{label: "Current project", action: MENU_GIT_CONFIG})
 	}
 	if eco.HasPackages() {
 		items = append(items, menuItem{label: "Browse packages", action: MENU_BROWSE_PACKAGES})
